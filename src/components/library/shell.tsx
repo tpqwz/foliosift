@@ -1,12 +1,12 @@
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { BookOpen, Library, Menu, Quote, Search, Settings, Users } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { listOf, personaSlug } from "@/lib/corpus/dublin";
 import type { Work } from "@/lib/corpus/types";
 import { placeLabel, useChapterWheel, useLastWork, useReadingPlace } from "@/lib/place";
 import { useHydrated, usePrefs, useRemovalLabel } from "@/lib/prefs";
-import { useImportActivity } from "@/lib/import-activity";
+import { releaseImport, useImportActivity } from "@/lib/import-activity";
 import { classicsSnapshot, subscribeClassics } from "@/lib/classics/import-many";
 import { useBackLayer } from "@/lib/back";
 import { readLastSearch, searchActive, type LibrarySearch } from "@/lib/search-state";
@@ -33,6 +33,9 @@ export function Shell({
   const [importOpen, setImportOpen] = useState(false);
   const [homeSearch, setHomeSearch] = useState<LibrarySearch>(EMPTY_SEARCH);
   const excerptCount = usePrefs((s) => s.excerpts.length);
+  const stickyHeader = usePrefs((s) => s.stickyHeader);
+  const storedNav = usePrefs((s) => s.navPlace);
+  const navPlace = storedNav === "left" || storedNav === "right" ? storedNav : "bottom";
   const path = useRouterState({ select: (s) => s.location.pathname });
   const workId = useRouterState({
     select: (s) => {
@@ -58,6 +61,16 @@ export function Shell({
   const readerId = remembered && (works.some((work) => work.id === remembered) || !hydrated) ? remembered : "";
   const removing = useRemovalLabel();
   const incoming = useImportActivity();
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem("folio-picking")) {
+        sessionStorage.removeItem("folio-picking");
+        releaseImport("The phone closed the page while choosing a file. Choose it again; the import starts after the file is handed over.", true);
+      }
+    } catch {
+      /* private mode */
+    }
+  }, []);
   const classics = useSyncExternalStore(subscribeClassics, classicsSnapshot, classicsSnapshot);
   const importLine = incoming.line || (classics.running ? classics.note : "");
   const router = useRouter();
@@ -111,10 +124,37 @@ export function Shell({
     if (path !== "/read") void router.navigate({ to: "/read" });
   }
   useEffect(() => setHomeSearch(readLastSearch()), [path, query]);
+  useEffect(() => {
+    if (navPlace !== "bottom") setMenu(false);
+  }, [navPlace]);
+  useEffect(() => {
+    const wide = window.matchMedia("(min-width: 48rem)");
+    const close = () => {
+      if (wide.matches) setMenu(false);
+    };
+    wide.addEventListener("change", close);
+    return () => wide.removeEventListener("change", close);
+  }, []);
+
+  const libraryOn = path === "/library" || path.startsWith("/library/") || path.startsWith("/series/");
+  const personasOn = path.startsWith("/personas");
+  const excerptsOn = path === "/excerpts" || path.startsWith("/excerpts/");
+  const chrome = {
+    "--folio-dock":
+      navPlace === "bottom" ? "calc(4.75rem + env(safe-area-inset-bottom))" : "max(0.75rem, env(safe-area-inset-bottom))",
+    "--folio-rail-left": navPlace === "left" ? "calc(5rem + env(safe-area-inset-left))" : "0px",
+    "--folio-rail-right": navPlace === "right" ? "calc(5rem + env(safe-area-inset-right))" : "0px",
+  } as CSSProperties;
 
   return (
-    <div className="min-h-screen bg-bg text-ink">
-      <header className="sticky top-0 z-20 border-b border-line bg-bg">
+    <div className="min-h-screen bg-bg text-ink" style={chrome}>
+      <div
+        className={cn(
+          navPlace === "left" && "pl-[calc(5rem+env(safe-area-inset-left))]",
+          navPlace === "right" && "pr-[calc(5rem+env(safe-area-inset-right))]",
+        )}
+      >
+      <header className={cn("z-20 border-b border-line bg-bg", stickyHeader && "sticky top-0")}>
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
           <Link to="/" search={searchActive(homeSearch) ? homeSearch : EMPTY_SEARCH} aria-label="FolioSift" className="flex shrink-0 items-center gap-2">
             <img src="/favicon.svg" alt="" width="32" height="32" className="size-8 shrink-0" />
@@ -130,7 +170,7 @@ export function Shell({
         ) : null}
       </header>
       {importLine ? (
-        <div aria-live="polite" className="pointer-events-none fixed inset-x-0 top-16 z-30 flex justify-center px-4">
+        <div aria-live="polite" className="pointer-events-none folio-above-nav top-16 z-30 flex justify-center px-4" style={{ bottom: "auto" }}>
           <button
             type="button"
             onClick={() => setImportOpen(true)}
@@ -148,59 +188,63 @@ export function Shell({
           onClose={() => setImportOpen(false)}
         />
       ) : null}
-      <main className="mx-auto max-w-6xl px-4 py-6 pb-[calc(6.5rem+env(safe-area-inset-bottom))]">{children}</main>
-      <nav className="fixed inset-x-0 bottom-0 z-50 border-t border-line bg-bg pb-[env(safe-area-inset-bottom)]">
-        <ul className="mx-auto grid max-w-6xl grid-cols-4">
-          <li>
-            <Link
-              to="/"
-              search={searchActive(homeSearch) ? homeSearch : EMPTY_SEARCH}
-              className={cn("flex h-14 flex-col items-center justify-center gap-0.5 text-xs", path === "/" ? "text-accent" : "text-muted")}
-            >
-              <Search className="size-5" aria-hidden="true" />
-              Search
-            </Link>
-          </li>
-          <li>
-            <button
-              type="button"
-              onClick={openReader}
-              className={cn("flex h-14 w-full flex-col items-center justify-center gap-0.5 text-xs", readerOn ? "text-accent" : "text-muted")}
-            >
-              <BookOpen className="size-5" aria-hidden="true" />
-              Reader
-            </button>
-          </li>
-          <li>
-            <Link
-              to="/excerpts"
-              className={cn(
-                "flex h-14 flex-col items-center justify-center gap-0.5 text-xs",
-                path === "/excerpts" || path.startsWith("/excerpts/") ? "text-accent" : "text-muted",
-              )}
-            >
-              <span className="relative">
-                <Quote className="size-5" aria-hidden="true" />
-                {excerptCount > 0 ? (
-                  <span className="absolute -top-2 -right-3 rounded-sm bg-accent px-1 text-xs leading-4 text-bg">{excerptCount}</span>
-                ) : null}
-              </span>
-              Excerpts
-            </Link>
-          </li>
-          <li>
-            <button
-              type="button"
-              aria-label="Menu"
-              aria-expanded={menu}
-              onClick={() => setMenu((open) => !open)}
-              className={cn("flex h-14 w-full flex-col items-center justify-center gap-0.5 text-xs", menuOn ? "text-accent" : "text-muted")}
-            >
-              <Menu className="size-5" aria-hidden="true" />
-              Menu
-            </button>
-          </li>
-        </ul>
+      <main
+        className={cn(
+          "mx-auto max-w-6xl px-4 py-6",
+          navPlace === "bottom" ? "pb-[calc(6.5rem+env(safe-area-inset-bottom))]" : "pb-8",
+        )}
+      >
+        {children}
+      </main>
+      </div>
+      <nav
+        className={cn(
+          "fixed z-50 bg-bg",
+          navPlace === "bottom" && "inset-x-0 bottom-0 border-t border-line pb-[env(safe-area-inset-bottom)]",
+          navPlace === "left" &&
+            "inset-y-0 left-0 w-[calc(5rem+env(safe-area-inset-left))] overflow-y-auto border-r border-line pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]",
+          navPlace === "right" &&
+            "inset-y-0 right-0 w-[calc(5rem+env(safe-area-inset-right))] overflow-y-auto border-l border-line pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pr-[env(safe-area-inset-right)]",
+        )}
+      >
+        {navPlace === "bottom" ? (
+          <>
+            <ul className="mx-auto grid max-w-6xl grid-cols-4 md:hidden">
+              <DockSearch homeSearch={homeSearch} active={path === "/"} />
+              <DockReader active={readerOn} onOpen={openReader} />
+              <DockExcerpts active={excerptsOn} count={excerptCount} />
+              <li>
+                <button
+                  type="button"
+                  aria-label="Menu"
+                  aria-expanded={menu}
+                  onClick={() => setMenu((open) => !open)}
+                  className={dockClass(menuOn)}
+                >
+                  <DockMark icon={Menu} />
+                  Menu
+                </button>
+              </li>
+            </ul>
+            <ul className="mx-auto hidden max-w-6xl grid-cols-7 md:grid">
+              <DockSearch homeSearch={homeSearch} active={path === "/"} />
+              <DockReader active={readerOn} onOpen={openReader} />
+              <DockExcerpts active={excerptsOn} count={excerptCount} />
+              <DockLibrary active={libraryOn} />
+              <DockPersonas active={personasOn} />
+              <DockSettings active={settings} onOpen={() => setSettings(true)} />
+            </ul>
+          </>
+        ) : (
+          <ul className="flex min-h-full flex-col">
+            <DockSearch homeSearch={homeSearch} active={path === "/"} />
+            <DockReader active={readerOn} onOpen={openReader} />
+            <DockExcerpts active={excerptsOn} count={excerptCount} />
+            <DockLibrary active={libraryOn} />
+            <DockPersonas active={personasOn} />
+            <DockSettings active={settings} onOpen={() => setSettings(true)} />
+          </ul>
+        )}
       </nav>
       {menu ? (
         <div className="fixed inset-0 z-[60]" onClick={() => setMenu(false)}>
@@ -216,7 +260,7 @@ export function Shell({
               onClick={() => setMenu(false)}
               className={cn(
                 "flex h-11 items-center gap-2 rounded-md px-3 text-sm",
-                path === "/library" || path.startsWith("/library/") ? "text-accent" : "text-ink",
+                path === "/library" || path.startsWith("/library/") || path.startsWith("/series/") ? "text-accent" : "text-ink",
               )}
             >
               <Library className="size-4" aria-hidden="true" />
@@ -251,6 +295,90 @@ export function Shell({
       ) : null}
       {settings ? <SettingsDialog open onClose={() => setSettings(false)} /> : null}
     </div>
+  );
+}
+
+function dockClass(active: boolean) {
+  return cn(
+    "flex h-14 w-full flex-col items-center justify-center gap-0.5 px-1 text-xs",
+    active ? "text-accent" : "text-muted",
+  );
+}
+
+function DockMark({ icon: Icon, badge }: { icon: typeof Search; badge?: number }) {
+  return (
+    <span className="relative">
+      <Icon className="size-5" aria-hidden="true" />
+      {badge && badge > 0 ? (
+        <span className="absolute -top-2 -right-3 rounded-sm bg-accent px-1 text-xs leading-4 text-bg">{badge}</span>
+      ) : null}
+    </span>
+  );
+}
+
+function DockSearch({ homeSearch, active }: { homeSearch: LibrarySearch; active: boolean }) {
+  return (
+    <li>
+      <Link to="/" search={searchActive(homeSearch) ? homeSearch : EMPTY_SEARCH} className={dockClass(active)}>
+        <DockMark icon={Search} />
+        Search
+      </Link>
+    </li>
+  );
+}
+
+function DockReader({ active, onOpen }: { active: boolean; onOpen: () => void }) {
+  return (
+    <li>
+      <button type="button" onClick={onOpen} className={dockClass(active)}>
+        <DockMark icon={BookOpen} />
+        Reader
+      </button>
+    </li>
+  );
+}
+
+function DockExcerpts({ active, count }: { active: boolean; count: number }) {
+  return (
+    <li>
+      <Link to="/excerpts" className={dockClass(active)}>
+        <DockMark icon={Quote} badge={count} />
+        Excerpts
+      </Link>
+    </li>
+  );
+}
+
+function DockLibrary({ active }: { active: boolean }) {
+  return (
+    <li>
+      <Link to="/library" className={dockClass(active)}>
+        <DockMark icon={Library} />
+        Library
+      </Link>
+    </li>
+  );
+}
+
+function DockPersonas({ active }: { active: boolean }) {
+  return (
+    <li>
+      <Link to="/personas" className={dockClass(active)}>
+        <DockMark icon={Users} />
+        Personas
+      </Link>
+    </li>
+  );
+}
+
+function DockSettings({ active, onOpen }: { active: boolean; onOpen: () => void }) {
+  return (
+    <li>
+      <button type="button" onClick={onOpen} className={dockClass(active)}>
+        <DockMark icon={Settings} />
+        Settings
+      </button>
+    </li>
   );
 }
 

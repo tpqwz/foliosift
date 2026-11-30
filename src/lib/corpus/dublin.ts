@@ -6,7 +6,6 @@ const DEFAULT_DATES: Record<string, string> = {
   odyssey: "c. 8th century BCE",
   "works-and-days": "c. 700 BCE",
   histories: "c. 430 BCE",
-  peloponnesian: "c. 400 BCE",
   apology: "c. 399 BCE",
   republic: "c. 375 BCE",
   ethics: "c. 340 BCE",

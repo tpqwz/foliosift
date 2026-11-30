@@ -210,6 +210,11 @@ export default defineConfig(({ command, isPreview }) => ({
   resolve: { tsconfigPaths: true },
   optimizeDeps: { exclude: ["@huggingface/transformers"] },
   ssr: { external: ["@huggingface/transformers", "onnxruntime-web"] },
+  build: {
+    rollupOptions: {
+      external: ["@huggingface/transformers", "onnxruntime-web"],
+    },
+  },
   plugins: [
     pgliteBootstrapPlugin(),
     // Before tanstackStart so /auth/popup never falls through to the SPA.

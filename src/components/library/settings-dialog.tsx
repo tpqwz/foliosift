@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type Change
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
 import { buildBackup, downloadBackup, parseBackup, restoreBackup, syncBackup, type FolioBackup } from "@/lib/backup";
-import { classicsSnapshot, pauseClassics, startClassics, subscribeClassics } from "@/lib/classics/import-many";
 import { WORKS } from "@/lib/corpus/works";
 import { formatBytes, measureLibrary, roughBytes, type LibraryStats, type StoredKind } from "@/lib/library-stats";
 import { isInstalled, promptInstall, subscribeInstall } from "@/lib/install";
@@ -10,10 +9,15 @@ import { restoreBuiltins, usePrefs } from "@/lib/prefs";
 import { semanticSnapshot, subscribeSemantic, useSemantic } from "@/lib/search/embedder";
 import { SEMANTIC_MODELS, type SemanticChoice } from "@/lib/search/semantic";
 import { Modal } from "./modal";
+import { CollectionsPanel } from "./collections-panel";
 
 export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const theme = usePrefs((s) => s.theme);
   const setTheme = usePrefs((s) => s.setTheme);
+  const stickyHeader = usePrefs((s) => s.stickyHeader);
+  const setStickyHeader = usePrefs((s) => s.setStickyHeader);
+  const navPlace = usePrefs((s) => s.navPlace);
+  const setNavPlace = usePrefs((s) => s.setNavPlace);
   const stem = usePrefs((s) => s.stem);
   const fuzzy = usePrefs((s) => s.fuzzy);
   const concept = usePrefs((s) => s.concept);
@@ -24,7 +28,6 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   const imports = usePrefs((s) => s.imports);
   const excerpts = usePrefs((s) => s.excerpts);
   const overrides = usePrefs((s) => s.overrides);
-  const classics = useSyncExternalStore(subscribeClassics, classicsSnapshot, classicsSnapshot);
   const meaning = useSyncExternalStore(subscribeSemantic, semanticSnapshot, semanticSnapshot);
   const [stats, setStats] = useState<Partial<LibraryStats> | null>(null);
   const [note, setNote] = useState("");
@@ -196,6 +199,21 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
             <ThemeChoice label="Paper" on={theme === "paper"} onClick={() => setTheme("paper")} />
             <ThemeChoice label="Night" on={theme === "night"} onClick={() => setTheme("night")} />
           </div>
+          <h3 className="mt-6 text-sm font-medium tracking-wide text-muted uppercase">Header</h3>
+          <p className="mt-2 text-sm leading-relaxed text-muted">The title bar scrolls with the page unless you pin it.</p>
+          <div className="mt-2">
+            <Toggle on={stickyHeader} label="Pin the header" onClick={() => setStickyHeader(!stickyHeader)} />
+          </div>
+          <h3 className="mt-6 text-sm font-medium tracking-wide text-muted uppercase">Navigation</h3>
+          <p className="mt-2 text-sm leading-relaxed text-muted">
+            The bar can sit on the bottom, or down the left or right side. On a wide screen the bottom bar also shows
+            Library, Personas, and Settings.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <ThemeChoice label="Bottom" on={navPlace === "bottom"} onClick={() => setNavPlace("bottom")} />
+            <ThemeChoice label="Left" on={navPlace === "left"} onClick={() => setNavPlace("left")} />
+            <ThemeChoice label="Right" on={navPlace === "right"} onClick={() => setNavPlace("right")} />
+          </div>
           <h3 className="mt-6 text-sm font-medium tracking-wide text-muted uppercase">Search</h3>
           <div className="mt-2 flex flex-wrap gap-2">
             <Toggle on={stem} label="Stemming" onClick={() => toggle("stem")} />
@@ -208,9 +226,10 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
             at most. These are not a separate index.
           </p>
           <p className="mt-4 text-sm leading-relaxed text-muted">
-            Meaning, on the search bar, compares passages and keeps word matches first. It uses the engine chosen
-            here. Multilingual E5 is ready: the books that came with FolioSift are already embedded, and a backup keeps
-            the embeddings of books you add. Concepts is not this. It only adds related words, and marks them in blue.
+            Meaning, on the search bar, compares passages and keeps word matches first. The engine is not included with
+            the app. The first time you choose one, the browser fetches the runtime, about 30 MB, and then the model.
+            After that it stays on this device. The books that came with FolioSift are already embedded. Concepts is not
+            this. It only adds related words, and marks them in blue.
           </p>
           <div className="mt-2 flex flex-col gap-2">
             <SemanticChoiceButton
@@ -234,21 +253,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
           </div>
           {meaning.note ? <p className="mt-2 text-sm text-muted">{meaning.note}</p> : null}
           <h3 className="mt-6 text-sm font-medium tracking-wide text-muted uppercase">Library</h3>
-          <p className="mt-2 text-sm leading-relaxed text-muted">
-            Import many classics fetches cleaned public-domain EPUBs from Better Gutenberg, one volume at a time:
-            classic literature, epics, drama, novels, poetry, and the French, German, and American shelves. A specialist
-            text that is not on those shelves is still fetched from Project Gutenberg. Volumes already on the shelf are
-            skipped. You can pause and continue.
-          </p>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => (classics.running ? pauseClassics() : startClassics())}
-            className="mt-3 h-11 rounded-md border border-line bg-surface px-4 text-sm disabled:opacity-50"
-          >
-            {classics.running ? "Pause import" : classics.index > 0 && classics.index < classics.total ? "Continue importing classics" : "Import many classics"}
-          </button>
-          {classics.note ? <p className="mt-2 text-sm text-muted">{classics.note}</p> : null}
+          <CollectionsPanel />
           <p className="mt-4 text-sm leading-relaxed text-muted">
             Export/Backup Folio keeps the converted texts, their word index, their E5 embeddings, covers, excerpts, and
             edits. Import/Restore Folio puts an added book back the way the prepared classics open: the index is copied

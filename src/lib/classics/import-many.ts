@@ -359,3 +359,95 @@ export function pauseClassics(): void {
   stop = true;
   if (progress.running) emit({ note: "Stopping after this volume…" });
 }
+
+/** Fetch one Better Gutenberg shelf, or one book from it. */
+export function startBetterShelf(slug: string): void {
+  if (progress.running) return;
+  stop = false;
+  emit({ running: true, index: 0, total: 1, done: 0, skipped: 0, failed: 0, author: "Better Gutenberg", title: slug, note: `Better Gutenberg · ${slug.replace(/-/g, " ")}` });
+  task = (async () => {
+    let page = 1;
+    let pages = 1;
+    while (page <= pages && !stop) {
+      const listed = await listBetterBooks({ data: { slug, page } }).catch(() => ({ books: [], pages: -1 }));
+      if (listed.pages < 0) {
+        emit({ running: false, failed: progress.failed + 1, note: "Better Gutenberg did not answer." });
+        return;
+      }
+      pages = listed.pages || 1;
+      for (const book of listed.books) {
+        if (stop) break;
+        emit({ author: book.author, title: book.title, note: `${book.author}, ${book.title}` });
+        if (onShelf({ author: book.author, title: book.title, gutenberg: book.gutenberg || -1 })) {
+          emit({ skipped: progress.skipped + 1, note: `Already on the shelf: ${book.title}` });
+          continue;
+        }
+        const fetched = await fetchBetterBook({ data: { epub: book.epub } }).catch(() => ({ error: "That book could not be fetched." }));
+        if ("error" in fetched) {
+          emit({ failed: progress.failed + 1, note: fetched.error });
+          continue;
+        }
+        if (!fetched.work.author || fetched.work.author === "Unknown") fetched.work.author = book.author;
+        if (!fetched.work.language) fetched.work.language = book.language;
+        fetched.work.relation = "fetched from Better Gutenberg";
+        await take({ author: book.author, title: book.title, gutenberg: book.gutenberg }, fetched.work);
+      }
+      page += 1;
+    }
+    emit({ running: false, note: `Finished ${slug.replace(/-/g, " ")}. ${progress.done} added, ${progress.skipped} already on the shelf, ${progress.failed} not fetched.` });
+  })().finally(() => { task = null; });
+}
+
+/** Fetch one Better Gutenberg book. */
+export function startBetterBook(book: BetterBook): void {
+  if (progress.running) return;
+  stop = false;
+  emit({ running: true, index: 0, total: 1, done: 0, skipped: 0, failed: 0, author: book.author, title: book.title, note: `${book.author}, ${book.title}` });
+  task = (async () => {
+    if (onShelf({ author: book.author, title: book.title, gutenberg: book.gutenberg || -1 })) {
+      emit({ running: false, skipped: 1, note: `Already on the shelf: ${book.title}` });
+      return;
+    }
+    const fetched = await fetchBetterBook({ data: { epub: book.epub } }).catch(() => ({ error: "That book could not be fetched." }));
+    if ("error" in fetched) {
+      emit({ running: false, failed: 1, note: fetched.error });
+      return;
+    }
+    if (!fetched.work.author || fetched.work.author === "Unknown") fetched.work.author = book.author;
+    if (!fetched.work.language) fetched.work.language = book.language;
+    fetched.work.relation = "fetched from Better Gutenberg";
+    await take({ author: book.author, title: book.title, gutenberg: book.gutenberg }, fetched.work);
+    emit({ running: false, note: `Finished. ${progress.done} added.` });
+  })().finally(() => { task = null; });
+}
+
+/** Fetch the volumes that used to ship, by Project Gutenberg number. */
+export function startOptional(ids: string[]): void {
+  if (progress.running) return;
+  stop = false;
+  emit({ running: true, index: 0, total: ids.length, done: 0, skipped: 0, failed: 0, author: "", title: "", note: "Fetching FolioSift volumes…" });
+  task = (async () => {
+    const { OPTIONAL } = await import("../corpus/optional");
+    for (let i = 0; i < ids.length && !stop; i++) {
+      const entry = OPTIONAL.find((work) => work.id === ids[i]);
+      if (!entry) continue;
+      emit({ index: i, author: entry.author, title: entry.title, note: `${entry.author}, ${entry.title}` });
+      if (onShelf(entry)) {
+        emit({ skipped: progress.skipped + 1, note: `Already on the shelf: ${entry.title}` });
+        continue;
+      }
+      const fetched = await fetchClassicText({ data: { gutenberg: entry.gutenberg } }).catch(() => ({ error: "The text could not be fetched." }));
+      if ("error" in fetched) {
+        emit({ failed: progress.failed + 1, note: fetched.error });
+        continue;
+      }
+      const parsed = parseImport(markup(entry, fetched.text), entry.title);
+      if ("error" in parsed) {
+        emit({ failed: progress.failed + 1, note: parsed.error });
+        continue;
+      }
+      await take(entry, parsed);
+    }
+    emit({ running: false, note: `Finished. ${progress.done} added, ${progress.skipped} already on the shelf, ${progress.failed} not fetched.` });
+  })().finally(() => { task = null; });
+}

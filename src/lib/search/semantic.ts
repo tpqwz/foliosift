@@ -11,7 +11,7 @@ export const SEMANTIC_MODELS = {
     label: "Multilingual E5 small",
     repo: "Xenova/multilingual-e5-small",
     dims: 384,
-    detail: "The semantic search. The books that came with FolioSift are already embedded. Books you add are embedded on this device.",
+    detail: "Fetched the first time you turn it on, about 30 MB for the runtime and then the model. The books that came with FolioSift are already embedded. Books you add are embedded on this device.",
   },
   gemma: {
     label: "EmbeddingGemma 2",

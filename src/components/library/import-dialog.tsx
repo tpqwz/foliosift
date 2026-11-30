@@ -1,4 +1,5 @@
 import { useRef, useState, type ChangeEvent } from "react";
+import { cn } from "@/lib/cn";
 import { Modal } from "./modal";
 import { IMPORT_EXT, importBook } from "@/lib/corpus/convert";
 import { parseImport } from "@/lib/corpus/import";
@@ -21,16 +22,28 @@ A garden is a small city with a stricter law. The vine does not negotiate, and t
 ## Second bed
 Write the names of what you planted. Memory is a poor index compared with a label pushed into the soil.`;
 
-async function snapshotFiles(event: ChangeEvent<HTMLInputElement>): Promise<File[]> {
+const ACCEPT = ".epub,.pdf,.mobi,.azw,.azw3,.prc,.docx,.txt,.md,.markdown,.html,.htm,.xhtml,.fb2,.odt,.rtf,.xml,.csv,.tsv,.xlsx,.xls,.srt,.vtt";
+
+const PICKING = "folio-picking";
+
+/** Take the files the phone handed over without copying them. A second copy of a large EPUB is what closes the page. */
+function takeFiles(event: ChangeEvent<HTMLInputElement>): File[] {
   const input = event.currentTarget;
-  const pending = [...(input.files ?? [])].map(async (file) => {
-    const bytes = await file.arrayBuffer();
-    return new File([bytes], file.name || "Imported text", { type: file.type, lastModified: file.lastModified });
-  });
+  const files = [...(input.files ?? [])];
+  input.value = "";
   try {
-    return await Promise.all(pending);
-  } finally {
-    input.value = "";
+    sessionStorage.removeItem(PICKING);
+  } catch {
+    /* private mode */
+  }
+  return files;
+}
+
+function markPicking() {
+  try {
+    sessionStorage.setItem(PICKING, "1");
+  } catch {
+    /* private mode */
   }
 }
 
@@ -262,37 +275,33 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
         >
           Index it
         </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => filesRef.current?.click()}
-          className="h-11 rounded-md border border-line bg-surface px-4 text-sm disabled:opacity-50"
-        >
+        <label className={cn("relative inline-flex h-11 items-center rounded-md border border-line bg-surface px-4 text-sm", busy && "pointer-events-none opacity-50")}>
           From files
-        </button>
-        <input
-          ref={filesRef}
-          type="file"
-          multiple
-          tabIndex={-1}
-          className="sr-only"
-          onChange={(event) => {
-            void snapshotFiles(event).then(
-              (files) => {
-                if (!files.length) {
-                  setError("The phone did not hand over a file. Try again, or paste the text.");
-                  return;
-                }
-                void ingest(files);
-              },
-              () => setError("The file could not be read. Choose it again and wait until the import finishes."),
-            );
-          }}
-        />
+          <input
+            ref={filesRef}
+            type="file"
+            multiple
+            accept={ACCEPT}
+            disabled={busy}
+            onClick={markPicking}
+            onChange={(event) => {
+              const files = takeFiles(event);
+              if (!files.length) {
+                setError("The phone did not hand over a file. Try again, or paste the text.");
+                return;
+              }
+              void ingest(files);
+            }}
+            className="absolute inset-0 cursor-pointer opacity-0"
+          />
+        </label>
         <button
           type="button"
           disabled={busy}
-          onClick={() => folderRef.current?.click()}
+          onClick={() => {
+            markPicking();
+            folderRef.current?.click();
+          }}
           className="h-11 rounded-md border border-line bg-surface px-4 text-sm disabled:opacity-50"
         >
           From a folder
@@ -308,21 +317,17 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
           tabIndex={-1}
           className="sr-only"
           onChange={(event) => {
-            void snapshotFiles(event).then(
-              (files) => {
-                if (!files.length) {
-                  setError("That folder did not come through. On a phone, use From files.");
-                  return;
-                }
-                const texts = files.filter((file) => IMPORT_EXT.test(file.name));
-                if (!texts.length) {
-                  setError("No books or text files in that folder.");
-                  return;
-                }
-                void ingest(texts);
-              },
-              () => setError("That folder could not be read. Choose it again."),
-            );
+            const files = takeFiles(event);
+            if (!files.length) {
+              setError("That folder did not come through. On a phone, use From files.");
+              return;
+            }
+            const texts = files.filter((file) => IMPORT_EXT.test(file.name));
+            if (!texts.length) {
+              setError("No books or text files in that folder.");
+              return;
+            }
+            void ingest(texts);
           }}
         />
         <button type="button" disabled={busy} onClick={() => setText(SAMPLE)} className="h-11 px-3 text-sm text-muted">

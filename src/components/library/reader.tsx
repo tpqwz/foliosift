@@ -994,7 +994,7 @@ export function Reader({
         <ShareDialog title={sheet.title} citation={sheet.citation} onClose={() => setSheet(null)} />
       ) : null}
       {jumps.length ? (
-        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 flex justify-center px-4">
+        <div className="pointer-events-none folio-above-nav z-40 flex justify-center px-4">
           <div className="pointer-events-auto flex items-center gap-1 rounded-md border border-line bg-surface p-1">
             <button
               type="button"
@@ -1025,7 +1025,7 @@ export function Reader({
         </div>
       ) : null}
       {toast ? (
-        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(8.5rem+env(safe-area-inset-bottom))] z-[80] flex justify-center px-4">
+        <div className="pointer-events-none folio-toast-dock z-[80] flex justify-center px-4">
           <p role="status" className="folio-toast rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink">
             {toast}
           </p>

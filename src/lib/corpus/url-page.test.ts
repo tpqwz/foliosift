@@ -6,7 +6,9 @@ test("a private address is refused", () => {
   assert.equal("error" in publicHttpUrl("http://127.0.0.1/secret"), true);
   assert.equal("error" in publicHttpUrl("https://192.168.1.9/book"), true);
   assert.equal("error" in publicHttpUrl("file:///etc/passwd"), true);
-  assert.equal(publicHttpUrl("https://en.wikisource.org/wiki/An_Essay_on_Criticism").hostname, "en.wikisource.org");
+  const page = publicHttpUrl("https://en.wikisource.org/wiki/An_Essay_on_Criticism");
+  assert.ok(page instanceof URL);
+  assert.equal(page.hostname, "en.wikisource.org");
 });
 
 test("a Wikisource article is recognized", () => {

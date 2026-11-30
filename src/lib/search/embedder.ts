@@ -104,7 +104,8 @@ function quantUnsupported(error: unknown): boolean {
 
 async function loadRunner(choice: Exclude<SemanticChoice, "off">): Promise<{ run: Runner; note: string }> {
   if (runner?.choice === choice) return runner;
-  const transformers = await import("@huggingface/transformers");
+  const engine = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.17.0/+esm";
+  const transformers = (await import(/* @vite-ignore */ engine)) as typeof import("@huggingface/transformers");
   const { env } = transformers;
   env.allowLocalModels = false;
   env.useBrowserCache = true;

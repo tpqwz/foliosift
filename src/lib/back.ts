@@ -61,6 +61,9 @@ export function holdInstalledBack() {
     const same = now === here;
     here = now;
     if (!same || !isInstalled()) return;
+    // A file picker on a phone can fire this while the page is still here.
+    // Closing the dialog then looks like the import never started.
+    if (document.querySelector("input[type=file]:focus") || sessionStorage.getItem("folio-picking")) return;
     layers[layers.length - 1]?.();
     rearm();
   });

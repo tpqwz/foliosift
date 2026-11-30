@@ -12,9 +12,12 @@ import { forgetVectors } from "./search/vectors";
 import { isSample, loadSampleText } from "./corpus/works";
 
 type Theme = "paper" | "night";
+export type NavPlace = "bottom" | "left" | "right";
 
 type Prefs = {
   theme: Theme;
+  stickyHeader: boolean;
+  navPlace: NavPlace;
   stem: boolean;
   fuzzy: boolean;
   concept: boolean;
@@ -26,6 +29,8 @@ type Prefs = {
   excerpts: Excerpt[];
   removed: string[];
   setTheme: (theme: Theme) => void;
+  setStickyHeader: (sticky: boolean) => void;
+  setNavPlace: (place: NavPlace) => void;
   setSemantic: (semantic: SemanticChoice) => void;
   toggleMeaning: () => SemanticChoice;
   toggle: (key: "stem" | "fuzzy" | "concept") => void;
@@ -42,6 +47,8 @@ export const usePrefs = create<Prefs>()(
   persist(
     (set) => ({
       theme: "paper",
+      stickyHeader: false,
+      navPlace: "bottom",
       stem: true,
       fuzzy: false,
       concept: false,
@@ -60,6 +67,8 @@ export const usePrefs = create<Prefs>()(
         document.documentElement.dataset.theme = theme === "night" ? "night" : "paper";
         set({ theme });
       },
+      setStickyHeader: (stickyHeader) => set({ stickyHeader }),
+      setNavPlace: (navPlace) => set({ navPlace: navPlace === "left" || navPlace === "right" ? navPlace : "bottom" }),
       setSemantic: (semantic) =>
         set((state) => ({
           semantic,
@@ -149,6 +158,8 @@ export const usePrefs = create<Prefs>()(
       skipHydration: true,
       partialize: (state) => ({
         theme: state.theme,
+        stickyHeader: state.stickyHeader,
+        navPlace: state.navPlace,
         stem: state.stem,
         fuzzy: state.fuzzy,
         concept: state.concept,

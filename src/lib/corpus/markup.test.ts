@@ -478,7 +478,7 @@ test("the sample shelf carries the work's item numbers", () => {
   assert.equal(iliad?.ids?.openlibrary, "OL34610657W");
   assert.equal(iliad?.language, "English");
   assert.equal(WORKS.every((work) => work.language === "English"), true);
-  assert.equal(WORKS.find((work) => work.id === "peloponnesian")?.ids?.wikidata, "Q639493");
+  assert.equal(WORKS.find((work) => work.id === "republic")?.ids?.wikidata, "Q123397");
   assert.equal(WORKS.every((work) => work.ids?.wikidata || work.ids?.lccn || work.ids?.openlibrary), true);
   assert.equal(WORKS.find((work) => work.id === "iliad")?.cover, "/covers/iliad.jpg");
   assert.equal(WORKS.find((work) => work.id === "apology")?.cover, "/covers/apology.jpg");
