@@ -151,14 +151,24 @@ export function stripInstallParams(url) {
   return rest ? `${path}?${rest}` : path;
 }
 
-export function renderInstallPageHtml(template, { host, url } = {}) {
+/** Site title wins. An empty site falls back to the host, then the default. */
+export function resolveAppName(hostHeader, site) {
+  const fromSite = String(
+    (site === undefined ? readOgSite().title : site?.title) ?? "",
+  ).trim();
+  if (fromSite) return fromSite;
+  const fromHost = appNameFromHost(hostHeader);
+  return fromHost || DEFAULT_APP_NAME;
+}
+
+export function renderInstallPageHtml(template, { host, url, site } = {}) {
   return String(template)
-    .replaceAll("{{APP_NAME}}", escapeHtml(appNameFromHost(host)))
+    .replaceAll("{{APP_NAME}}", escapeHtml(resolveAppName(host, site)))
     .replaceAll("{{APP_URL}}", escapeHtml(stripInstallParams(url)));
 }
 
-export function renderWebManifest(hostHeader) {
-  const name = appNameFromHost(hostHeader);
+export function renderWebManifest(hostHeader, site) {
+  const name = resolveAppName(hostHeader, site);
   return JSON.stringify(
     {
       name,
