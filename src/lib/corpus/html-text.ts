@@ -184,6 +184,81 @@ export function pageRefsFromNav(html: string, navFile: string): PageRef[] {
   return refs;
 }
 
+
+export type TocNode = { label: string; file: string; children: TocNode[] };
+
+/** The contents as a tree. Top-level entries are the real chapters; nested entries are their parts. */
+export function tocTree(html: string, navFile: string): TocNode[] {
+  const nav = html.replace(/<pageList\b[\s\S]*?<\/pageList>/gi, "");
+  const chunks = nav.split(/<nav\b/i).slice(1);
+  for (const chunk of chunks) {
+    const head = chunk.slice(0, 400);
+    if (/page-list/i.test(head)) continue;
+    const body = chunk.split(/<\/nav>/i)[0] ?? "";
+    if (/<ol\b/i.test(body)) return listTree(body, navFile);
+  }
+  const ncx = nav.replace(/<pageList\b[\s\S]*?<\/pageList>/gi, "");
+  return ncxTree(ncx, navFile);
+}
+
+function cleanLabel(raw: string): string {
+  return decodeEntities(raw.replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim().slice(0, 180);
+}
+
+function listTree(html: string, navFile: string): TocNode[] {
+  const nodes: TocNode[] = [];
+  const stack: { depth: number; node: TocNode }[] = [];
+  let depth = 0;
+  const re = /<(\/?)(ol|li|a)\b([^>]*)>([\s\S]*?)(?=<\/?(?:ol|li|a)\b|$)/gi;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(html))) {
+    const close = Boolean(match[1]);
+    const name = match[2].toLowerCase();
+    if (name === "ol") {
+      depth += close ? -1 : 1;
+      continue;
+    }
+    if (name !== "a" || close) continue;
+    const href = /href\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(match[3]);
+    const label = cleanLabel(match[4].split(/<\/a>/i)[0] ?? "");
+    if (!label) continue;
+    const file = resolveFile(navFile, href?.[1] || href?.[2] || "") ?? "";
+    const node: TocNode = { label, file, children: [] };
+    while (stack.length && stack[stack.length - 1].depth >= depth) stack.pop();
+    if (stack.length) stack[stack.length - 1].node.children.push(node);
+    else nodes.push(node);
+    stack.push({ depth, node });
+  }
+  return nodes;
+}
+
+function ncxTree(html: string, navFile: string): TocNode[] {
+  const nodes: TocNode[] = [];
+  const stack: TocNode[] = [];
+  const tokens = html.match(/<\/?navPoint\b[^>]*>|<navLabel>[\s\S]*?<\/navLabel>|<content\b[^>]*>/gi) ?? [];
+  let current: TocNode | null = null;
+  for (const tok of tokens) {
+    if (/^<navPoint\b/i.test(tok)) {
+      current = { label: "", file: "", children: [] };
+      if (stack.length) stack[stack.length - 1].children.push(current);
+      else nodes.push(current);
+      stack.push(current);
+      continue;
+    }
+    if (/^<\/navPoint/i.test(tok)) {
+      stack.pop();
+      current = stack[stack.length - 1] ?? null;
+      continue;
+    }
+    if (!current) continue;
+    const label = /<text[^>]*>([\s\S]*?)<\/text>/i.exec(tok);
+    if (label) current.label = cleanLabel(label[1]);
+    const src = /src\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tok);
+    if (src) current.file = resolveFile(navFile, src[1] || src[2] || "") ?? "";
+  }
+  return nodes.filter((node) => node.label);
+}
+
 /** Chapter titles from an EPUB 3 toc nav or an NCX navMap. The page-list is ignored. */
 export function tocLabels(html: string, navFile: string): Map<string, string> {
   const labels = new Map<string, string>();

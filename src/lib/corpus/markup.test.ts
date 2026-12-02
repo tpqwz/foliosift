@@ -547,5 +547,36 @@ test("a contents list that only repeats the chapters is not also the opening tex
   assert.equal(prose.length, 2);
 });
 
-
-
+test("many subchapters fold under their parent chapters", async () => {
+  const part = (title: string, line: string) =>
+    `<html><body><h1>${title}</h1><p>${line} A garden is a small city with a stricter law, and the vine does not negotiate with the weather.</p></body></html>`;
+  const files: Record<string, Uint8Array> = {};
+  const items: string[] = [];
+  const nav: string[] = ["<html><body><nav epub:type=\"toc\"><ol>"];
+  for (let chapter = 1; chapter <= 4; chapter++) {
+    nav.push(`<li><a href="c${chapter}.xhtml">Chapter ${chapter}</a><ol>`);
+    for (let partNo = 1; partNo <= 12; partNo++) {
+      const name = `c${chapter}p${partNo}.xhtml`;
+      files[`OEBPS/${name}`] = enc.encode(part(`${chapter}.${partNo}`, `Part ${chapter}.${partNo}.`));
+      items.push(`<item id="c${chapter}p${partNo}" href="${name}" media-type="application/xhtml+xml"/>`);
+      nav.push(`<li><a href="${name}">${chapter}.${partNo}</a></li>`);
+    }
+    nav.push("</ol></li>");
+  }
+  nav.push("</ol></nav></body></html>");
+  const opf = `<?xml version="1.0"?><package><metadata><dc:title>A long book</dc:title><dc:creator>A reader</dc:creator><dc:language>en</dc:language></metadata><manifest>${items.join("")}<item id="n" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/></manifest><spine>${items.map((_, i) => { const id = items[i].match(/id="([^"]+)"/)?.[1]; return `<itemref idref="${id}"/>`; }).join("")}</spine></package>`;
+  const container = `<?xml version="1.0"?><container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>`;
+  const zip = zipSync({
+    "META-INF/container.xml": enc.encode(container),
+    "OEBPS/content.opf": enc.encode(opf),
+    "OEBPS/nav.xhtml": enc.encode(nav.join("")),
+    ...files,
+  });
+  const work = await epubToWork(zip, "long.epub");
+  assert.ok(!("error" in work));
+  if ("error" in work) return;
+  assert.equal(work.sections.length, 4);
+  assert.match(work.sections[0]?.heading ?? "", /Chapter 1/);
+  assert.match(work.sections[0]?.text ?? "", /Part 1\.1/);
+  assert.match(work.sections[3]?.text ?? "", /Part 4\.12/);
+});

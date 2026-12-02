@@ -1,4 +1,4 @@
-import { decodeEntities, htmlToMarkup, normalizePath, pageRefsFromNav, tocLabels, type PageRef } from "./html-text.ts";
+import { decodeEntities, htmlToMarkup, normalizePath, pageRefsFromNav, tocLabels, tocTree, type PageRef, type TocNode } from "./html-text.ts";
 import { classifyIdentifier } from "./ids.ts";
 import { labelLanguage, parseImport, titleFromName, yamlValue } from "./markup.ts";
 import type { Work } from "./types";
@@ -177,6 +177,61 @@ function pagesByFile(refs: PageRef[]): Map<string, Map<string, string>> {
   return byFile;
 }
 
+
+/** A contents list of a few chapters with many parts. Subparts stay under their chapter. */
+function groupByChapter(blocks: { href: string; markup: string }[], tree: TocNode[]): string[] {
+  const plain = blocks.map((block) => block.markup);
+  const roots = tree.filter((node) => node.label);
+  const leaves = countLeaves(tree);
+  if (roots.length < 2 || roots.length > 40 || leaves < roots.length * 3 || blocks.length < 40) return plain;
+  const parent = new Map<string, string>();
+  const walk = (node: TocNode, root: string) => {
+    if (node.file) parent.set(node.file, root);
+    for (const child of node.children) walk(child, root);
+  };
+  for (const root of roots) walk(root, root.label);
+  const buckets = new Map<string, string[]>();
+  const order: string[] = [];
+  for (const block of blocks) {
+    const key = parent.get(block.href) || "";
+    if (!key) continue;
+    if (!buckets.has(key)) {
+      buckets.set(key, []);
+      order.push(key);
+    }
+    const label = nodeLabel(tree, block.href);
+    const body = label && label !== key ? block.markup.replace(/^#+\s+[^\n]+/gm, `**${label}**`) : block.markup;
+    buckets.get(key)?.push(body);
+  }
+  if (order.length < 2) return plain;
+  return order.map((key) => {
+    const parts = buckets.get(key) ?? [];
+    const head = parts[0]?.startsWith("# ") ? "" : `# ${key}\n\n`;
+    return head + parts.join("\n\n");
+  });
+}
+
+function countLeaves(nodes: TocNode[]): number {
+  let n = 0;
+  const walk = (node: TocNode) => {
+    if (!node.children.length) n += 1;
+    for (const child of node.children) walk(child);
+  };
+  for (const node of nodes) walk(node);
+  return n;
+}
+
+function nodeLabel(nodes: TocNode[], file: string): string {
+  let found = "";
+  const walk = (node: TocNode) => {
+    if (found) return;
+    if (node.file === file) found = node.label;
+    for (const child of node.children) walk(child);
+  };
+  for (const node of nodes) walk(node);
+  return found;
+}
+
 /** Read an EPUB into Folio Markdown. A locked chapter is refused; a font cipher is not. */
 export async function epubToWork(
   bytes: Uint8Array,
@@ -227,7 +282,7 @@ export async function epubToWork(
   });
   const reading = chosen.length ? chosen : [...manifest.values()].filter(htmlish);
 
-  const blocks: string[] = [];
+  const blocks: { href: string; markup: string }[] = [];
   let chapter = 0;
   for (const item of reading) {
     if (navHref && item.href === navHref) continue;
@@ -244,12 +299,13 @@ export async function epubToWork(
     }
     const label = toc.get(item.href);
     if (label && !/^\s*#{1,3}\s/m.test(markup)) markup = `# ${label}\n\n${markup}`;
-    if (markup.trim()) blocks.push(markup);
+    if (markup.trim()) blocks.push({ href: item.href, markup });
   }
-  const usable = blocks.filter((block) => proseLen(block) >= 40);
-  note?.(`Joining ${usable.length || blocks.length} chapters…`);
+  const usable = blocks.filter((block) => proseLen(block.markup) >= 40);
+  const grouped = groupByChapter(usable.length ? usable : blocks, navXml ? tocTree(navXml, navHref) : []);
+  note?.(`Joining ${grouped.length} chapters…`);
   await new Promise((resolve) => setTimeout(resolve, 0));
-  const body = (usable.length ? usable : blocks).join("\n\n");
+  const body = grouped.join("\n\n");
   if (proseLen(body) < 40) return { error: "That EPUB has no readable chapter text." };
 
   const people = cast(opf);
