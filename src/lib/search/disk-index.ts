@@ -130,6 +130,36 @@ function openDb(): Promise<IDBDatabase> {
   return opening;
 }
 
+function closeDb(): void {
+  if (!opening) return;
+  void opening.then((db) => {
+    try {
+      db.close();
+    } catch {
+      /* already closed */
+    }
+  }).catch(() => undefined);
+  opening = null;
+  loaded = null;
+}
+
+function dropIndexDb(): Promise<void> {
+  closeDb();
+  return new Promise((resolve) => {
+    let request: IDBOpenDBRequest;
+    try {
+      request = indexedDB.deleteDatabase(DB_NAME);
+    } catch {
+      resolve();
+      return;
+    }
+    request.onsuccess = () => resolve();
+    request.onerror = () => resolve();
+    request.onblocked = () => resolve();
+  });
+}
+
+
 function asBuffer(value: unknown): ArrayBuffer | undefined {
   if (value instanceof ArrayBuffer) return value;
   if (ArrayBuffer.isView(value)) {
@@ -255,25 +285,43 @@ function push(map: Map<string, Posting[]>, key: string, si: number, pos: number)
   last.pos.push(pos);
 }
 
+function isQuota(error: unknown): boolean {
+  const name = error && typeof error === "object" && "name" in error ? String((error as { name: string }).name) : "";
+  const message = error instanceof Error ? error.message : "";
+  return name === "QuotaExceededError" || /quota/i.test(name) || /quota/i.test(message);
+}
+
+async function putSlice(store: IDBObjectStore, pairs: [IDBValidKey, ArrayBuffer][]): Promise<void> {
+  const tx = store.transaction;
+  for (const [key, bytes] of pairs) store.put(bytes, key);
+  await done(tx);
+}
+
 async function writeSegments(workId: string, updates: Map<string, Posting[]>, note?: (line: string) => void): Promise<number> {
   const keys = [...updates.keys()];
   if (!keys.length) return 0;
   const db = await openDb();
-  const batch = 200;
-  for (let offset = 0; offset < keys.length; offset += batch) {
+  let batch = 40;
+  for (let offset = 0; offset < keys.length; ) {
     const slice = keys.slice(offset, offset + batch);
     note?.(`Saving the index, ${Math.min(keys.length, offset + slice.length)} of ${keys.length}`);
-    const tx = db.transaction("postings", "readwrite");
-    const store = tx.objectStore("postings");
+    const pairs: [IDBValidKey, ArrayBuffer][] = [];
     for (const key of slice) {
       const extra = updates.get(key);
       if (!extra?.length) continue;
       const kind = key.slice(0, 2) as Kind;
       const term = key.slice(3);
-      const bytes = encodePostings(extra).slice(0);
-      store.put(bytes, storeKey(kind, term, workId));
+      pairs.push([storeKey(kind, term, workId), encodePostings(extra).slice(0)]);
     }
-    await done(tx);
+    try {
+      const tx = db.transaction("postings", "readwrite");
+      await putSlice(tx.objectStore("postings"), pairs);
+      offset += slice.length;
+      batch = Math.min(40, batch * 2);
+    } catch (error) {
+      if (!isQuota(error) || slice.length <= 1) throw error;
+      batch = Math.max(1, Math.floor(slice.length / 4));
+    }
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
   return keys.length;
@@ -282,7 +330,7 @@ async function writeSegments(workId: string, updates: Map<string, Posting[]>, no
 async function writeDocs(metas: DirEntry[], bodies: { si: number; text: string }[]): Promise<void> {
   if (!metas.length) return;
   const db = await openDb();
-  const batch = 20;
+  const batch = 4;
   for (let offset = 0; offset < metas.length; offset += batch) {
     const tx = db.transaction(["secmeta", "bodies"], "readwrite");
     const metaStore = tx.objectStore("secmeta");
@@ -303,21 +351,28 @@ async function appendSegments(
   const keys = [...updates.keys()];
   if (!keys.length) return 0;
   const db = await openDb();
-  const batch = 400;
+  let batch = 40;
   const tag = part.toString(36);
-  for (let offset = 0; offset < keys.length; offset += batch) {
+  for (let offset = 0; offset < keys.length; ) {
     const slice = keys.slice(offset, offset + batch);
     note?.(`Saving the index, ${Math.min(keys.length, offset + slice.length)} of ${keys.length} terms in this part`);
-    const tx = db.transaction("postings", "readwrite");
-    const store = tx.objectStore("postings");
+    const pairs: [IDBValidKey, ArrayBuffer][] = [];
     for (const key of slice) {
       const extra = updates.get(key);
       if (!extra?.length) continue;
       const kind = key.slice(0, 2) as Kind;
       const term = key.slice(3);
-      store.put(encodePostings(extra).slice(0), `${storeKey(kind, term, workId)}${SEP}${tag}`);
+      pairs.push([`${storeKey(kind, term, workId)}${SEP}${tag}`, encodePostings(extra).slice(0)]);
     }
-    await done(tx);
+    try {
+      const tx = db.transaction("postings", "readwrite");
+      await putSlice(tx.objectStore("postings"), pairs);
+      offset += slice.length;
+      batch = Math.min(40, batch * 2);
+    } catch (error) {
+      if (!isQuota(error) || slice.length <= 1) throw error;
+      batch = Math.max(1, Math.floor(slice.length / 4));
+    }
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
   return keys.length;
@@ -330,16 +385,59 @@ async function clearWorkPostings(workId: string): Promise<void> {
     const tx = db.transaction("postings", "readwrite");
     const store = tx.objectStore("postings");
     await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const finish = (error?: unknown) => {
+        if (settled) return;
+        settled = true;
+        if (error) reject(error);
+        else resolve();
+      };
       const request = store.openCursor(IDBKeyRange.bound(`${kind}:`, `${kind}:\uffff`));
-      request.onerror = () => reject(request.error);
+      request.onerror = () => finish(request.error);
       request.onsuccess = () => {
         const cursor = request.result;
         if (!cursor) return;
-        if (String(cursor.key).endsWith(suffix) || String(cursor.key).includes(`${suffix}${SEP}`)) cursor.delete();
+        const key = String(cursor.key);
+        if (key.endsWith(suffix) || key.includes(`${suffix}${SEP}`)) cursor.delete();
         cursor.continue();
       };
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      tx.oncomplete = () => finish();
+      tx.onerror = () => finish(tx.error);
+      tx.onabort = () => finish(tx.error);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
+
+/** Drop index rows whose volume is no longer on the shelf. */
+async function reclaimOrphans(): Promise<void> {
+  await load();
+  const live = new Set(Object.keys(stamps));
+  const db = await openDb();
+  for (const kind of ["bn", "bs", "hn", "hs"] as const) {
+    const tx = db.transaction("postings", "readwrite");
+    const store = tx.objectStore("postings");
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const finish = (error?: unknown) => {
+        if (settled) return;
+        settled = true;
+        if (error) reject(error);
+        else resolve();
+      };
+      const request = store.openCursor(IDBKeyRange.bound(`${kind}:`, `${kind}:\uffff`));
+      request.onerror = () => finish(request.error);
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        const key = String(cursor.key);
+        const id = key.split(SEP)[1];
+        if (id && !live.has(id)) cursor.delete();
+        cursor.continue();
+      };
+      tx.oncomplete = () => finish();
+      tx.onerror = () => finish(tx.error);
+      tx.onabort = () => finish(tx.error);
     });
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
@@ -429,6 +527,7 @@ async function indexWorkNow(work: Work, note?: (line: string) => void): Promise<
     return;
   }
 
+  await ensureRoom();
   const huge = work.sections.length > 400;
   if (huge) {
     note?.(`Clearing the old index for ${work.title}…`);
@@ -444,8 +543,8 @@ async function indexWorkNow(work: Work, note?: (line: string) => void): Promise<
   try {
     let addTokens = 0;
     let savedTerms = 0;
-    const parts = Math.ceil(work.sections.length / (huge ? 48 : work.sections.length));
-    const batchSize = huge ? 48 : work.sections.length;
+    const batchSize = huge ? 24 : 16;
+    const parts = Math.ceil(work.sections.length / batchSize);
     for (let offset = 0; offset < work.sections.length; offset += batchSize) {
       const updates = new Map<string, Posting[]>();
       const metas: DirEntry[] = [];
@@ -509,19 +608,66 @@ async function indexWorkNow(work: Work, note?: (line: string) => void): Promise<
   } catch (error) {
     loaded = null;
     await load().catch(() => undefined);
-    throw error;
+    throw await roomError(error);
   }
+}
+
+
+/** Ask for lasting storage and report how much room is left. */
+async function ensureRoom(): Promise<{ usage: number; quota: number; left: number } | null> {
+  try {
+    await navigator.storage?.persist?.();
+  } catch {
+    /* a refusal still leaves the temporary allowance */
+  }
+  try {
+    const estimate = await navigator.storage?.estimate?.();
+    if (estimate?.usage == null || !estimate.quota) return null;
+    return { usage: estimate.usage, quota: estimate.quota, left: Math.max(0, estimate.quota - estimate.usage) };
+  } catch {
+    return null;
+  }
+}
+
+function mb(n: number): string {
+  return `${Math.round(n / (1024 * 1024))} MB`;
+}
+
+/** The browser refuses the write when this origin is out of its storage allowance. */
+async function roomError(error: unknown): Promise<Error> {
+  const name = error && typeof error === "object" && "name" in error ? String((error as { name: string }).name) : "";
+  const message = error instanceof Error ? error.message : "";
+  if (name !== "QuotaExceededError" && !/quota/i.test(message) && !/quota/i.test(name)) {
+    return error instanceof Error ? error : new Error("The index could not be saved.");
+  }
+  let detail = "";
+  try {
+    const estimate = await navigator.storage?.estimate?.();
+    if (estimate?.usage != null && estimate.quota) {
+      const left = Math.max(0, estimate.quota - estimate.usage);
+      const mb = (n: number) => `${Math.round(n / (1024 * 1024))} MB`;
+      detail = ` ${mb(estimate.usage)} of ${mb(estimate.quota)} used, ${mb(left)} left.`;
+    }
+  } catch {
+    /* estimate is optional */
+  }
+  return new Error(`This device is out of room.${detail} Settings, then Rebuild the index, frees space a removal left behind.`);
 }
 
 async function forgetNow(id: string): Promise<void> {
   await load();
   staged.delete(id);
-  if (!stamps[id] && !spans[id]) return;
   const old = spans[id] ? ([spans[id][0], spans[id][1]] as [number, number]) : null;
-  retire(id);
-  delete stamps[id];
-  await saveMeta(await openDb());
-  if (old) await dropSpan(old);
+  const had = Boolean(stamps[id] || spans[id]);
+  if (had) {
+    retire(id);
+    delete stamps[id];
+    await saveMeta(await openDb());
+    if (old) await dropSpan(old).catch(() => undefined);
+  }
+  // The postings are the bulk of the storage. Hiding the title must free them.
+  await clearWorkPostings(id).catch(() => undefined);
+  closeDb();
 }
 
 async function resolveWork(work: Work): Promise<Work | null> {
@@ -571,6 +717,7 @@ async function indexShelf(
     for (const id of Object.keys(stamps)) {
       if (!liveIds.has(id)) await forgetNow(id);
     }
+    await reclaimOrphans().catch(() => undefined);
     list = [...liveIds.values()];
   }
   for (let i = 0; i < list.length; i++) {
@@ -616,6 +763,28 @@ export function indexWork(work: Work, note?: (line: string) => void): Promise<vo
 
 export function forgetWork(id: string): Promise<void> {
   return enqueue(() => forgetNow(id));
+}
+
+/** Delete the search index and build it again from the shelf. The books stay. */
+export function rebuildIndex(note?: (line: string) => void): Promise<void> {
+  return enqueue(async () => {
+    note?.("Clearing the old index…");
+    await dropIndexDb();
+    lengths = new Uint32Array(0);
+    tomb = new Uint8Array(0);
+    stamps = {};
+    spans = {};
+    nextSi = 0;
+    totalTokens = 0;
+    live = 0;
+    const { usePrefs } = await import("../prefs");
+    const { WORKS } = await import("../corpus/works");
+    const removed = new Set(usePrefs.getState().removed);
+    const works = [...WORKS, ...usePrefs.getState().imports].filter((work) => !removed.has(work.id));
+    note?.("Building the index again…");
+    await indexShelf(works, false, { onProgress: note });
+    note?.("Index rebuilt.");
+  });
 }
 
 export function indexStats(): { sections: number; tokens: number } {

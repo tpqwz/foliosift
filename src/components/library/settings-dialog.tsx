@@ -7,6 +7,7 @@ import { formatBytes, measureLibrary, roughBytes, type LibraryStats, type Stored
 import { isInstalled, promptInstall, subscribeInstall } from "@/lib/install";
 import { restoreBuiltins, usePrefs } from "@/lib/prefs";
 import { semanticSnapshot, subscribeSemantic, useSemantic } from "@/lib/search/embedder";
+import { rebuildIndex } from "@/lib/search/disk-index";
 import { SEMANTIC_MODELS, type SemanticChoice } from "@/lib/search/semantic";
 import { Modal } from "./modal";
 import { CollectionsPanel } from "./collections-panel";
@@ -32,6 +33,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   const [stats, setStats] = useState<Partial<LibraryStats> | null>(null);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  const [rebuilding, setRebuilding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [pending, setPending] = useState<FolioBackup | null>(null);
@@ -319,6 +321,24 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
               hint={sizeHint(stats?.index)}
             />
             <Stat label="Indexed sections" value={stats?.sections ? String(stats.sections.count) : "—"} hint={sizeHint(stats?.indexedText)} />
+            <li className="border-t border-line py-3">
+              <button
+                type="button"
+                disabled={rebuilding}
+                onClick={() => {
+                  setRebuilding(true);
+                  setError("");
+                  void rebuildIndex((line) => setNote(line))
+                    .then(() => setNote("Index rebuilt. The allowance should have room again."))
+                    .catch(() => setError("The index could not be rebuilt."))
+                    .finally(() => setRebuilding(false));
+                }}
+                className="h-11 rounded-md border border-line bg-surface px-4 text-sm disabled:opacity-50"
+              >
+                {rebuilding ? "Rebuilding the index…" : "Rebuild the index"}
+              </button>
+              <p className="mt-1 text-sm text-muted">Frees space the phone kept after a removal. The books stay; search is built again.</p>
+            </li>
             <Stat
               label="Device"
               value={stats?.usage != null ? formatBytes(stats.usage) : "—"}
