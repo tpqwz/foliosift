@@ -327,16 +327,13 @@ async function writeSegments(workId: string, updates: Map<string, Posting[]>, no
   return keys.length;
 }
 
-async function writeDocs(metas: DirEntry[], bodies: { si: number; text: string }[]): Promise<void> {
+async function writeDocs(metas: DirEntry[]): Promise<void> {
   if (!metas.length) return;
   const db = await openDb();
-  const batch = 4;
+  const batch = 40;
   for (let offset = 0; offset < metas.length; offset += batch) {
-    const tx = db.transaction(["secmeta", "bodies"], "readwrite");
-    const metaStore = tx.objectStore("secmeta");
-    const bodyStore = tx.objectStore("bodies");
-    metas.slice(offset, offset + batch).forEach((entry) => metaStore.put(entry));
-    bodies.slice(offset, offset + batch).forEach((body) => bodyStore.put(body.text, body.si));
+    const tx = db.transaction("secmeta", "readwrite");
+    metas.slice(offset, offset + batch).forEach((entry) => tx.objectStore("secmeta").put(entry));
     await done(tx);
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
@@ -478,11 +475,8 @@ function addPrepared(updates: Map<string, Posting[]>, si: number, postings: Map<
 
 async function dropSpan(span: [number, number]): Promise<void> {
   const db = await openDb();
-  const tx = db.transaction(["secmeta", "bodies"], "readwrite");
-  for (let si = span[0]; si < span[1]; si++) {
-    tx.objectStore("secmeta").delete(si);
-    tx.objectStore("bodies").delete(si);
-  }
+  const tx = db.transaction("secmeta", "readwrite");
+  for (let si = span[0]; si < span[1]; si++) tx.objectStore("secmeta").delete(si);
   await done(tx);
 }
 
@@ -548,7 +542,6 @@ async function indexWorkNow(work: Work, note?: (line: string) => void): Promise<
     for (let offset = 0; offset < work.sections.length; offset += batchSize) {
       const updates = new Map<string, Posting[]>();
       const metas: DirEntry[] = [];
-      const bodies: { si: number; text: string }[] = [];
       const end = Math.min(work.sections.length, offset + batchSize);
       for (let ord = offset; ord < end; ord++) {
         const section = work.sections[ord];
@@ -581,7 +574,6 @@ async function indexWorkNow(work: Work, note?: (line: string) => void): Promise<
           });
           metas.push({ si, workId: work.id, sectionId: section.id, heading: section.heading, ord, dl });
         }
-        bodies.push({ si, text: section.text });
       }
       if (!(await kept(work.id))) return;
       if (updates.size) {
@@ -592,7 +584,7 @@ async function indexWorkNow(work: Work, note?: (line: string) => void): Promise<
         savedTerms += wrote;
         note?.(`Saving the index, ${savedTerms.toLocaleString()} terms written`);
       }
-      await writeDocs(metas, bodies);
+      await writeDocs(metas);
     }
     if (!(await kept(work.id))) return;
 
@@ -881,17 +873,37 @@ export async function prefixTerms(kind: Kind, prefix: string, limit = 24): Promi
   return found;
 }
 
+const workCache = new Map<string, Work | null>();
+
+async function workText(id: string): Promise<Work | null> {
+  if (workCache.has(id)) return workCache.get(id) ?? null;
+  const { loadStoredWork } = await import("../library-db");
+  let work = await loadStoredWork(id);
+  if (!work) {
+    const { loadSampleText } = await import("../corpus/works");
+    work = await loadSampleText(id);
+  }
+  workCache.set(id, work);
+  return work;
+}
+
 export async function loadBodies(ids: number[]): Promise<Map<number, string>> {
   const out = new Map<number, string>();
-  for (let offset = 0; offset < ids.length; offset += 200) {
-    const slice = ids.slice(offset, offset + 200);
-    const db = await openDb();
-    const tx = db.transaction("bodies", "readonly");
-    const store = tx.objectStore("bodies");
-    const texts = await Promise.all(slice.map((id) => req(store.get(id) as IDBRequest<string | undefined>)));
-    slice.forEach((id, index) => {
-      if (typeof texts[index] === "string") out.set(id, texts[index]);
-    });
+  const entries = await loadEntries(ids);
+  const byWork = new Map<string, number[]>();
+  for (const [si, entry] of entries) {
+    const list = byWork.get(entry.workId) ?? [];
+    list.push(si);
+    byWork.set(entry.workId, list);
+  }
+  for (const [workId, sis] of byWork) {
+    const work = await workText(workId);
+    if (!work) continue;
+    const byId = new Map(work.sections.map((section) => [section.id, section.text]));
+    for (const si of sis) {
+      const text = byId.get(entries.get(si)?.sectionId ?? "");
+      if (typeof text === "string") out.set(si, text);
+    }
   }
   return out;
 }
@@ -919,33 +931,10 @@ export async function loadSectionText(
 ): Promise<{ id: string; heading: string; text: string } | null> {
   if (!workId || !sectionId) return null;
   try {
-    await load();
-    const span = spans[workId];
-    if (!span || span[1] <= span[0]) return null;
-    const db = await openDb();
-    const tx = db.transaction(["secmeta", "bodies"], "readonly");
-    return await new Promise((resolve, reject) => {
-      const request = tx.objectStore("secmeta").openCursor(IDBKeyRange.bound(span[0], span[1] - 1));
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => {
-        const cursor = request.result;
-        if (!cursor) {
-          resolve(null);
-          return;
-        }
-        const row = cursor.value as DirEntry;
-        if (row.workId !== workId || row.sectionId !== sectionId || tombHas(row.si)) {
-          cursor.continue();
-          return;
-        }
-        const body = tx.objectStore("bodies").get(row.si) as IDBRequest<string | undefined>;
-        body.onerror = () => reject(body.error);
-        body.onsuccess = () => {
-          const text = body.result;
-          resolve(typeof text === "string" && text ? { id: row.sectionId, heading: row.heading, text } : null);
-        };
-      };
-    });
+    const work = await workText(workId);
+    const section = work?.sections.find((item) => item.id === sectionId);
+    if (!section?.text) return null;
+    return { id: section.id, heading: section.heading, text: section.text };
   } catch {
     return null;
   }
@@ -957,46 +946,11 @@ export async function loadSectionBodies(workId: string, sectionIds: string[]): P
   const out = new Map<string, string>();
   if (!workId || !want.size) return out;
   try {
-    await load();
-    const span = spans[workId];
-    if (!span || span[1] <= span[0]) return out;
-    const db = await openDb();
-    const tx = db.transaction(["secmeta", "bodies"], "readonly");
-    const bodies = tx.objectStore("bodies");
-    const pending: Promise<void>[] = [];
-    let asked = 0;
-    await new Promise<void>((resolve, reject) => {
-      let settled = false;
-      const finish = () => {
-        if (settled) return;
-        settled = true;
-        void Promise.all(pending).then(() => resolve(), reject);
-      };
-      const request = tx.objectStore("secmeta").openCursor(IDBKeyRange.bound(span[0], span[1] - 1));
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => {
-        const cursor = request.result;
-        if (!cursor) {
-          finish();
-          return;
-        }
-        const row = cursor.value as DirEntry;
-        if (row.workId === workId && want.has(row.sectionId) && !tombHas(row.si)) {
-          asked += 1;
-          const body = bodies.get(row.si) as IDBRequest<string | undefined>;
-          pending.push(
-            req(body).then((text) => {
-              if (typeof text === "string") out.set(row.sectionId, text);
-            }),
-          );
-          if (asked >= want.size) {
-            finish();
-            return;
-          }
-        }
-        cursor.continue();
-      };
-    });
+    const work = await workText(workId);
+    if (!work) return out;
+    for (const section of work.sections) {
+      if (want.has(section.id)) out.set(section.id, section.text);
+    }
     return out;
   } catch {
     return out;
