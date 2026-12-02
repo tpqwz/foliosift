@@ -7,6 +7,17 @@ import type { ClassicWork } from "../classics/shelf";
 export type OptionalWork = ClassicWork & { id: string; group: string };
 
 export const OPTIONAL: OptionalWork[] = [
+  { id: "iliad", author: "Homer", title: "Iliad", gutenberg: 2199, group: "Epic" },
+  { id: "odyssey", author: "Homer", title: "Odyssey", gutenberg: 1727, group: "Epic" },
+  { id: "aeneid", author: "Virgil", title: "Aeneid", gutenberg: 228, group: "Epic" },
+  { id: "republic", author: "Plato", title: "Republic", gutenberg: 150, group: "Classical" },
+  { id: "ethics", author: "Aristotle", title: "Nicomachean Ethics", gutenberg: 8438, group: "Classical" },
+  { id: "meditations", author: "Marcus Aurelius", title: "Meditations", gutenberg: 2680, group: "Classical" },
+  { id: "golden-verses", author: "Pythagoras", title: "The Golden Verses", gutenberg: 69174, group: "Classical" },
+  { id: "confessions", author: "Augustine", title: "Confessions", gutenberg: 3296, group: "Late antique" },
+  { id: "perpetual-peace", author: "Immanuel Kant", title: "Perpetual Peace", gutenberg: 50922, group: "Modern" },
+  { id: "franklin", author: "Benjamin Franklin", title: "Autobiography", gutenberg: 20203, group: "Modern" },
+  { id: "age-of-reason", author: "Thomas Paine", title: "The Age of Reason", gutenberg: 3743, group: "Modern" },
   { id: "city-of-god", author: "Augustine", title: "City of God", gutenberg: 45304, group: "Late antique" },
   { id: "guide", author: "Maimonides", title: "The Guide for the Perplexed", gutenberg: 73584, group: "Medieval" },
   { id: "laws", author: "Plato", title: "Laws", gutenberg: 1750, group: "Classical" },

@@ -473,18 +473,13 @@ test("several creators, an editor, and two languages stay distinct", async () =>
 });
 
 test("the sample shelf carries the work's item numbers", () => {
-  const iliad = WORKS.find((work) => work.id === "iliad");
-  assert.equal(iliad?.ids?.wikidata, "Q8275");
-  assert.equal(iliad?.ids?.openlibrary, "OL34610657W");
-  assert.equal(iliad?.language, "English");
+  const apology = WORKS.find((work) => work.id === "apology");
+  assert.equal(apology?.language, "English");
   assert.equal(WORKS.every((work) => work.language === "English"), true);
-  assert.equal(WORKS.find((work) => work.id === "republic")?.ids?.wikidata, "Q123397");
   assert.equal(WORKS.every((work) => work.ids?.wikidata || work.ids?.lccn || work.ids?.openlibrary), true);
-  assert.equal(WORKS.find((work) => work.id === "iliad")?.cover, "/covers/iliad.jpg");
   assert.equal(WORKS.find((work) => work.id === "apology")?.cover, "/covers/apology.jpg");
-  assert.equal(iliad?.sections.length, 0);
-  assert.match(iliad?.edition ?? "", /Butler/);
-  assert.match(WORKS.find((work) => work.id === "letters")?.edition ?? "", /Gummere/);
+  assert.equal(apology?.sections.length, 0);
+  assert.match(apology?.edition ?? "", /Jowett/);
 });
 
 test("an epub cover image is kept off the text", async () => {

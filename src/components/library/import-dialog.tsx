@@ -187,7 +187,7 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
             break;
           }
           const detail = error instanceof Error ? error.message : "";
-          problems.push(detail && detail.length < 140 ? `${file.name}: ${detail}` : `${file.name} could not be indexed.`);
+          problems.push(detail && detail.length < 220 ? `${file.name}: ${detail}` : `${file.name} could not be indexed.`);
         }
       }
     } finally {
