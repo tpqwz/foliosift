@@ -211,10 +211,7 @@ function wheelStops(sections: { id: string; heading: string; text?: string; leve
       if (!heading || seen.has(heading)) continue;
       seen.add(heading);
       const inner = section.text ? chapterParts(section.id, section.text) : [];
-      stops.push({ id: section.id, heading, parts: inner.length ? inner : [] });
-    }
-    if (stops.every((stop) => !stop.parts.length)) {
-      for (const stop of stops) stop.parts = stops.map((item) => ({ id: item.id, heading: item.heading }));
+      stops.push({ id: section.id, heading, parts: inner });
     }
     return stops;
   }
