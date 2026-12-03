@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { cn } from "@/lib/cn";
 import { listOf, personaSlug } from "@/lib/corpus/dublin";
 import type { Work } from "@/lib/corpus/types";
-import { placeLabel, useChapterWheel, useLastWork, useReadingPlace } from "@/lib/place";
+import { forgetPlace, placeLabel, useChapterWheel, useLastWork, useReadingPlace } from "@/lib/place";
 import { useHydrated, usePrefs, useRemovalLabel } from "@/lib/prefs";
 import { releaseImport, useImportActivity } from "@/lib/import-activity";
 import { classicsSnapshot, subscribeClassics } from "@/lib/classics/import-many";
@@ -445,7 +445,7 @@ function Crumbs({
     crumbs.push({ key: "library", label: "Library", to: "/library" });
     crumbs.push({ key: "volume", label: title });
   } else if (path.startsWith("/work/") && workId) {
-    crumbs.push({ key: "work", label: title });
+    crumbs.push({ key: "work", label: title, to: "/work/$workId" });
     crumbs.push({ key: "chapter", label: chapterLabel, wheel: "chapter" });
     const nested = chapters.some((chapter) => chapter.parts.some((part) => part.id !== chapter.id));
     if (nested) crumbs.push({ key: "part", label: partLabel, wheel: "part" });
@@ -500,6 +500,21 @@ function Crumbs({
             } else if (crumb.to === "/library/$workId") {
               node = (
                 <Link to="/library/$workId" params={{ workId }} className={className}>
+                  {crumb.label}
+                </Link>
+              );
+            } else if (crumb.to === "/work/$workId") {
+              node = (
+                <Link
+                  to="/work/$workId"
+                  params={{ workId }}
+                  search={{ q: query, at: "" }}
+                  className={className}
+                  onClick={() => {
+                    forgetPlace(workId);
+                    window.scrollTo({ top: 0 });
+                  }}
+                >
                   {crumb.label}
                 </Link>
               );

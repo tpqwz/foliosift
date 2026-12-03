@@ -113,6 +113,22 @@ export function clearReadingPlace() {
   emit();
 }
 
+/** Forget where a volume was left, so the title can open it at the start. */
+export function forgetPlace(workId: string) {
+  if (!workId) return;
+  place = EMPTY;
+  try {
+    const all = readPlaces();
+    if (!all[workId]) return;
+    delete all[workId];
+    localStorage.setItem(KEY, JSON.stringify(all));
+    placeCache.delete(workId);
+    emit();
+  } catch {
+    /* private mode */
+  }
+}
+
 export function useReadingPlace(): ReadingPlace {
   return useSyncExternalStore(
     (listener) => {
