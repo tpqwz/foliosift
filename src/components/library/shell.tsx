@@ -447,7 +447,8 @@ function Crumbs({
   } else if (path.startsWith("/work/") && workId) {
     crumbs.push({ key: "work", label: title });
     crumbs.push({ key: "chapter", label: chapterLabel, wheel: "chapter" });
-    crumbs.push({ key: "part", label: partLabel, wheel: "part" });
+    const nested = chapters.some((chapter) => chapter.parts.some((part) => part.id !== chapter.id));
+    if (nested) crumbs.push({ key: "part", label: partLabel, wheel: "part" });
   } else if (path === "/personas") crumbs.push({ key: "personas", label: "Personas" });
   else if (path.startsWith("/personas/") && slug) {
     crumbs.push({ key: "personas", label: "Personas", to: "/personas" });
