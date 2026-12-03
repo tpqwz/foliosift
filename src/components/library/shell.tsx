@@ -1,5 +1,5 @@
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
-import { BookOpen, Library, Menu, Quote, Search, Settings, Users } from "lucide-react";
+import { ArrowUp, BookOpen, Library, Menu, Quote, Search, Settings, Users } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { listOf, personaSlug } from "@/lib/corpus/dublin";
@@ -30,6 +30,15 @@ export function Shell({
 }) {
   const [settings, setSettings] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    function onScroll() {
+      setScrolled(window.scrollY > 240);
+    }
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
   const [importOpen, setImportOpen] = useState(false);
   const [homeSearch, setHomeSearch] = useState<LibrarySearch>(EMPTY_SEARCH);
   const excerptCount = usePrefs((s) => s.excerpts.length);
@@ -246,6 +255,24 @@ export function Shell({
           </ul>
         )}
       </nav>
+      {scrolled ? (
+        <button
+          type="button"
+          aria-label="Back to top"
+          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+          className={cn(
+            "fixed z-40 flex size-11 items-center justify-center rounded-md border border-line bg-surface text-ink",
+            navPlace === "right"
+              ? "right-[calc(5.75rem+env(safe-area-inset-right))]"
+              : "right-[max(0.75rem,env(safe-area-inset-right))]",
+            navPlace === "bottom"
+              ? "bottom-[calc(5.5rem+env(safe-area-inset-bottom))]"
+              : "bottom-[max(0.75rem,env(safe-area-inset-bottom))]",
+          )}
+        >
+          <ArrowUp className="size-5" aria-hidden="true" />
+        </button>
+      ) : null}
       {menu ? (
         <div className="fixed inset-0 z-[60]" onClick={() => setMenu(false)}>
           <div
