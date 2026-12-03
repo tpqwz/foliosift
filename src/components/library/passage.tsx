@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import type { Seg } from "@/lib/search/engine";
 
@@ -11,6 +12,7 @@ export function Passage({
   savedId,
   taken,
   pin,
+  parts,
 }: {
   segments: Seg[];
   lead?: boolean;
@@ -22,6 +24,8 @@ export function Passage({
   taken?: Set<string>;
   /** Character offset, within these segments, where a meaning result should land. */
   pin?: { at: number; id: string };
+  /** Sub-chapter titles, so the parts wheel can land on one. */
+  parts?: { at: number; id: string }[];
 }) {
   let savedPlaced = false;
   let cursor = 0;
@@ -70,16 +74,22 @@ export function Passage({
         }
         if (!seg.hit) {
           const line = seg.mean ? "folio-mean-line" : undefined;
-          if (!pinHere || !pin) return <span key={i} className={line}>{seg.text}</span>;
-          const cut = pin.at - from;
-          return (
-            <span key={i}>
-              {cut > 0 ? <span className={line}>{seg.text.slice(0, cut)}</span> : null}
-              <span id={pin.id} className={cn("scroll-mt-24", line)}>
-                {seg.text.slice(cut)}
-              </span>
-            </span>
-          );
+          const marks = (parts ?? []).filter((part) => part.at >= from && part.at < from + seg.text.length);
+          if (!pinHere && !marks.length) return <span key={i} className={line}>{seg.text}</span>;
+          const cuts = [...marks.map((part) => part.at), pinHere && pin ? pin.at : -1].filter((n) => n >= from).sort((a, b) => a - b);
+          const unique = [...new Set(cuts)];
+          const bits: ReactNode[] = [];
+          let cursor = 0;
+          for (const at of unique) {
+            const cut = at - from;
+            if (cut > cursor) bits.push(<span key={`${i}-${cursor}`} className={line}>{seg.text.slice(cursor, cut)}</span>);
+            const part = marks.find((item) => item.at === at);
+            const id = pinHere && pin && pin.at === at ? pin.id : part?.id;
+            bits.push(<span key={`${i}-${cut}`} id={id} className={cn("scroll-mt-24", line)}>{seg.text.slice(cut, cut + 1)}</span>);
+            cursor = cut + 1;
+          }
+          if (cursor < seg.text.length) bits.push(<span key={`${i}-tail`} className={line}>{seg.text.slice(cursor)}</span>);
+          return <span key={i}>{bits}</span>;
         }
         return (
           <mark key={i} id={anchor} className={cn("rounded-sm", seg.mean && "folio-mean-line", seg.kin && "hit-kin", anchor && "hit-anchor")}>

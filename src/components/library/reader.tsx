@@ -9,7 +9,7 @@ import { parseMeaning, originalSpan } from "@/lib/search/semantic";
 import { ensureThesaurus, thesaurusReady } from "@/lib/search/concepts";
 import { tokenize } from "@/lib/search/tokenize";
 import { usePrefs } from "@/lib/prefs";
-import { clearChapterWheel, clearReadingPlace, setChapterWheel, setLastWork, setReadingPlace, storedPlace, withTextParts } from "@/lib/place";
+import { chapterParts, clearChapterWheel, clearReadingPlace, setChapterWheel, setLastWork, setReadingPlace, storedPlace, withTextParts } from "@/lib/place";
 import { sharePassage } from "@/lib/share-passage";
 import { useCover } from "@/lib/use-cover";
 import { cn } from "@/lib/cn";
@@ -164,7 +164,7 @@ export function Reader({
   }, [work.id]);
 
   useEffect(() => {
-    setChapterWheel(work.id, sections);
+    setChapterWheel(work.id, sections.map((section) => ({ id: section.id, heading: section.heading, text: section.text })));
     return () => clearChapterWheel(work.id);
   }, [work.id, sections]);
 
@@ -891,6 +891,12 @@ export function Reader({
                     ) : null}
                     <div data-part className={mono ? "overflow-x-auto" : undefined}>
                       <Passage
+                        parts={chapterParts(section.id, section.text)
+                          .map((part, index) => {
+                            const at = section.text.indexOf(`**${part.heading}**`);
+                            return at >= span.start && at < span.end ? { at: at - span.start, id: part.id } : null;
+                          })
+                          .filter((part): part is { at: number; id: string } => Boolean(part))}
                         segments={sliceSegments(lined, span.start, span.end)}
                         anchors={anchors}
                         taken={taken}
@@ -1343,6 +1349,8 @@ function locate(at?: string): { sectionId: string; anchor: string } | null {
       return { sectionId: body.slice(0, cut), anchor: at };
     }
   }
+  const part = at.indexOf("#");
+  if (part > 0) return { sectionId: at.slice(0, part), anchor: at };
   return { sectionId: at, anchor: at };
 }
 

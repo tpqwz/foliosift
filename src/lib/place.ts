@@ -154,7 +154,24 @@ export function placeLabel(heading: string): string {
   return trimmed.replace(/\s·\s\d+$/, "");
 }
 
-export type ChapterStop = { id: string; heading: string };
+export type ChapterPart = { id: string; heading: string };
+export type ChapterStop = { id: string; heading: string; parts: ChapterPart[] };
+
+const PART = /^\*\*([^*\n]{1,120})\*\*/gm;
+
+/** Bold part titles an import left inside a chapter. */
+export function chapterParts(sectionId: string, text: string): ChapterPart[] {
+  const parts: ChapterPart[] = [];
+  let match: RegExpExecArray | null;
+  const seen = new Set<string>();
+  while ((match = PART.exec(text))) {
+    const heading = match[1].trim();
+    if (!heading || seen.has(heading)) continue;
+    seen.add(heading);
+    parts.push({ id: `${sectionId}#${parts.length}`, heading });
+  }
+  return parts.length >= 3 ? parts : [];
+}
 
 let wheelWork = "";
 let wheelChapters: ChapterStop[] = [];
@@ -165,14 +182,14 @@ function emitWheel() {
 }
 
 /** Chapters of the open volume, one stop per heading. Chunk splits stay inside the chapter. */
-export function setChapterWheel(workId: string, sections: { id: string; heading: string }[]) {
+export function setChapterWheel(workId: string, sections: { id: string; heading: string; text?: string }[]) {
   const stops: ChapterStop[] = [];
   const seen = new Set<string>();
   for (const section of sections) {
     const heading = section.heading.replace(/\s·\s\d+$/, "").trim() || section.heading;
     if (!heading || seen.has(heading)) continue;
     seen.add(heading);
-    stops.push({ id: section.id, heading });
+    stops.push({ id: section.id, heading, parts: section.text ? chapterParts(section.id, section.text) : [] });
   }
   if (wheelWork === workId && wheelChapters.length === stops.length && wheelChapters.every((stop, index) => stop.id === stops[index]?.id)) {
     return;

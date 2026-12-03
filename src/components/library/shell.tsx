@@ -520,11 +520,15 @@ function ChapterWheel({
   onClose,
   onOpen,
 }: {
-  chapters: { id: string; heading: string }[];
+  chapters: { id: string; heading: string; parts?: { id: string; heading: string }[] }[];
   current: string;
   onClose: () => void;
   onOpen: (sectionId: string) => void;
 }) {
+  const start = Math.max(0, chapters.findIndex((chapter) => chapter.heading === current));
+  const [picked, setPicked] = useState(start);
+  const chapter = chapters[picked] ?? chapters[0];
+  const parts = chapter?.parts ?? [];
   useEffect(() => {
     if (chapters.length <= 80) return;
     function onKey(event: KeyboardEvent) {
@@ -551,7 +555,30 @@ function ChapterWheel({
       </div>
     );
   }
-  return <ChapterSnap chapters={chapters} current={current} onClose={onClose} onOpen={onOpen} />;
+  return (
+    <div className="fixed inset-0 z-[60]" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Chapters"
+        className={cn("absolute inset-x-3 top-[4.25rem] mx-auto w-full rounded-md border border-line bg-bg p-3", parts.length ? "max-w-xl" : "max-w-sm")}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className={cn("grid gap-3", parts.length && "sm:grid-cols-2")}>
+          <div>
+            <p className="px-1 text-xs tracking-wide text-muted uppercase">Chapter</p>
+            <ChapterSnap chapters={chapters} current={current} onClose={onClose} onOpen={onOpen} onSelect={setPicked} embedded />
+          </div>
+          {parts.length ? (
+            <div>
+              <p className="px-1 text-xs tracking-wide text-muted uppercase">Part</p>
+              <ChapterSnap chapters={parts} current="" onClose={onClose} onOpen={onOpen} embedded keys={false} />
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function ChapterSnap({
@@ -559,11 +586,17 @@ function ChapterSnap({
   current,
   onClose,
   onOpen,
+  onSelect,
+  embedded = false,
+  keys = true,
 }: {
   chapters: { id: string; heading: string }[];
   current: string;
   onClose: () => void;
   onOpen: (sectionId: string) => void;
+  onSelect?: (index: number) => void;
+  embedded?: boolean;
+  keys?: boolean;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const follow = useRef(false);
@@ -582,14 +615,16 @@ function ChapterSnap({
   }, [start]);
 
   useEffect(() => {
+    if (!keys) return;
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") onClose();
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         follow.current = true;
         setSelected((index) => {
-          const next = event.key === "ArrowDown" ? index + 1 : index - 1;
-          return Math.min(chapters.length - 1, Math.max(0, next));
+          const next = Math.min(chapters.length - 1, Math.max(0, event.key === "ArrowDown" ? index + 1 : index - 1));
+          onSelect?.(next);
+          return next;
         });
       }
       if (event.key === "Enter") {
@@ -599,7 +634,7 @@ function ChapterSnap({
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [chapters, onClose, onOpen, selected]);
+  }, [chapters, keys, onClose, onOpen, selected]);
 
   useEffect(() => {
     if (!follow.current) return;
@@ -621,9 +656,38 @@ function ChapterSnap({
         best = Number(node.dataset.index);
       }
     });
-    setSelected((current) => (current === best ? current : best));
+    setSelected((current) => {
+      if (current !== best) onSelect?.(best);
+      return current === best ? current : best;
+    });
   }
 
+  const list = (
+    <div className="relative mt-2">
+      <div className="pointer-events-none absolute inset-x-0 top-1/2 h-11 -translate-y-1/2 rounded-md border border-accent/40 bg-accent-soft" />
+      <div
+        ref={listRef}
+        className="relative h-56 snap-y snap-mandatory overflow-y-auto overscroll-contain py-[5.625rem]"
+        onScroll={pickFromScroll}
+      >
+        {chapters.map((chapter, index) => (
+          <button
+            key={chapter.id}
+            type="button"
+            data-index={index}
+            className={cn(
+              "flex h-11 w-full snap-center items-center px-3 text-left text-sm",
+              index === selected ? "text-ink" : "text-muted",
+            )}
+            onClick={() => onOpen(chapter.id)}
+          >
+            <span className="truncate">{chapter.heading}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+  if (embedded) return list;
   return (
     <div className="fixed inset-0 z-[60]" onClick={onClose}>
       <div
@@ -634,29 +698,7 @@ function ChapterSnap({
         onClick={(event) => event.stopPropagation()}
       >
         <p className="px-1 text-xs tracking-wide text-muted uppercase">Jump to a chapter</p>
-        <div className="relative mt-2">
-          <div className="pointer-events-none absolute inset-x-0 top-1/2 h-11 -translate-y-1/2 rounded-md border border-accent/40 bg-accent-soft" />
-          <div
-            ref={listRef}
-            className="relative h-56 snap-y snap-mandatory overflow-y-auto overscroll-contain py-[5.625rem]"
-            onScroll={pickFromScroll}
-          >
-            {chapters.map((chapter, index) => (
-              <button
-                key={chapter.id}
-                type="button"
-                data-index={index}
-                className={cn(
-                  "flex h-11 w-full snap-center items-center px-3 text-left text-sm",
-                  index === selected ? "text-ink" : "text-muted",
-                )}
-                onClick={() => onOpen(chapter.id)}
-              >
-                <span className="truncate">{chapter.heading}</span>
-              </button>
-            ))}
-          </div>
-        </div>
+        {list}
       </div>
     </div>
   );
