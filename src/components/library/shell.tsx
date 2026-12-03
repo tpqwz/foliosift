@@ -165,7 +165,7 @@ export function Shell({
       >
       <header className={cn("z-20 border-b border-line bg-bg", stickyHeader && "sticky top-0")}>
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
-          <Link to="/" search={searchActive(homeSearch) ? homeSearch : EMPTY_SEARCH} aria-label="FolioSift" className="flex shrink-0 items-center gap-2">
+          <Link to="/library" aria-label="Library" className="flex shrink-0 items-center gap-2">
             <img src="/favicon.svg" alt="" width="32" height="32" className="size-8 shrink-0" />
             <span className={cn("font-serif text-2xl tracking-wide text-ink", path !== "/" && "hidden lg:inline")}>FolioSift</span>
             {path !== "/" ? <span className="font-serif text-2xl tracking-wide text-ink lg:hidden">FS</span> : null}
