@@ -613,15 +613,17 @@ function ChapterWheel({
         className={cn("absolute inset-x-3 top-[4.25rem] mx-auto w-full rounded-md border border-line bg-bg p-3", parts.length ? "max-w-xl" : "max-w-sm")}
         onClick={(event) => event.stopPropagation()}
       >
-        <div className={cn("grid gap-3 sm:grid-cols-2", focus === "part" && "flex flex-col-reverse sm:grid")}>
+        <div className={cn("grid gap-3", parts.length && "sm:grid-cols-2", focus === "part" && parts.length && "flex flex-col-reverse sm:grid")}>
           <div>
             <p className="px-1 text-xs tracking-wide text-muted uppercase">Chapter</p>
             <ChapterSnap chapters={chapters} current={current} onClose={onClose} onOpen={onOpen} onSelect={setPicked} embedded />
           </div>
-          <div>
-            <p className="px-1 text-xs tracking-wide text-muted uppercase">Part</p>
-            <ChapterSnap chapters={parts.length ? parts : chapters} current={focus === "part" ? current : ""} onClose={onClose} onOpen={onOpen} embedded keys={false} />
-          </div>
+          {parts.length ? (
+            <div>
+              <p className="px-1 text-xs tracking-wide text-muted uppercase">Part</p>
+              <ChapterSnap chapters={parts} current="" onClose={onClose} onOpen={onOpen} embedded keys={false} />
+            </div>
+          ) : null}
         </div>
       </div>
     </div>
