@@ -47,7 +47,7 @@ export const usePrefs = create<Prefs>()(
   persist(
     (set) => ({
       theme: "paper",
-      stickyHeader: false,
+      stickyHeader: true,
       navPlace: "bottom",
       stem: true,
       fuzzy: false,

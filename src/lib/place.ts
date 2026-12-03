@@ -181,16 +181,50 @@ function emitWheel() {
   wheelListeners.forEach((listener) => listener());
 }
 
-/** Chapters of the open volume, one stop per heading. Chunk splits stay inside the chapter. */
-export function setChapterWheel(workId: string, sections: { id: string; heading: string; text?: string }[]) {
+
+/** Chapters for the first wheel, and the parts under each for the second. */
+function wheelStops(sections: { id: string; heading: string; text?: string; level?: number }[]): ChapterStop[] {
+  const levels = sections.map((section) => section.level).filter((level): level is number => typeof level === "number");
+  const top = levels.length ? Math.min(...levels) : 0;
+  const hasNest = top > 0 && levels.some((level) => level > top);
   const stops: ChapterStop[] = [];
   const seen = new Set<string>();
+  if (!hasNest) {
+    for (const section of sections) {
+      const heading = section.heading.replace(/\s·\s\d+$/, "").trim() || section.heading;
+      if (!heading || seen.has(heading)) continue;
+      seen.add(heading);
+      const inner = section.text ? chapterParts(section.id, section.text) : [];
+      stops.push({ id: section.id, heading, parts: inner.length ? inner : [] });
+    }
+    if (stops.every((stop) => !stop.parts.length)) {
+      for (const stop of stops) stop.parts = stops.map((item) => ({ id: item.id, heading: item.heading }));
+    }
+    return stops;
+  }
+  let current: ChapterStop | null = null;
   for (const section of sections) {
     const heading = section.heading.replace(/\s·\s\d+$/, "").trim() || section.heading;
-    if (!heading || seen.has(heading)) continue;
-    seen.add(heading);
-    stops.push({ id: section.id, heading, parts: section.text ? chapterParts(section.id, section.text) : [] });
+    if (!heading) continue;
+    if ((section.level ?? top) <= top) {
+      if (seen.has(heading)) continue;
+      seen.add(heading);
+      current = { id: section.id, heading, parts: section.text ? chapterParts(section.id, section.text) : [] };
+      stops.push(current);
+      continue;
+    }
+    if (!current) {
+      current = { id: section.id, heading, parts: [] };
+      stops.push(current);
+    }
+    current.parts.push({ id: section.id, heading });
   }
+  return stops;
+}
+
+/** Chapters of the open volume, one stop per heading. Chunk splits stay inside the chapter. */
+export function setChapterWheel(workId: string, sections: { id: string; heading: string; text?: string; level?: number }[]) {
+  const stops = wheelStops(sections);
   if (wheelWork === workId && wheelChapters.length === stops.length && wheelChapters.every((stop, index) => stop.id === stops[index]?.id)) {
     return;
   }

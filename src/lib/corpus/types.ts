@@ -4,6 +4,8 @@ export type Section = {
   id: string;
   heading: string;
   text: string;
+  /** Heading depth, 1 for a chapter, 2 for a part under it. Absent on older volumes. */
+  level?: number;
   /** Where an original printed page begins, as a character offset into `text`. */
   pages?: PageMark[];
 };

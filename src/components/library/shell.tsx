@@ -398,26 +398,29 @@ function Crumbs({
   const reading = useReadingPlace();
   const chapters = useChapterWheel(path.startsWith("/work/") ? workId : "");
   const router = useRouter();
-  const [wheel, setWheel] = useState(false);
-  useBackLayer(wheel, () => setWheel(false));
+  const [wheel, setWheel] = useState<"" | "chapter" | "part">("");
+  useBackLayer(Boolean(wheel), () => setWheel(""));
   const work = workId ? works.find((item) => item.id === workId) : undefined;
   const title = work?.title || workId;
   const persona =
     (slug && works.flatMap((item) => listOf(item.author)).find((name) => personaSlug(name) === slug)) || slug;
-  const here =
-    chapters.find((chapter) => chapter.id === reading.sectionId)?.heading ||
-    placeLabel(reading.heading) ||
-    "Chapters";
+  const currentChapter =
+    chapters.find((chapter) => chapter.id === reading.sectionId) ||
+    chapters.find((chapter) => chapter.parts.some((part) => part.id === reading.sectionId));
+  const currentPart = currentChapter?.parts.find((part) => part.id === reading.sectionId);
+  const chapterLabel = currentChapter?.heading || placeLabel(reading.heading) || "Chapters";
+  const partLabel = currentPart?.heading || chapterLabel;
 
-  type Crumb = { key: string; label: string; to?: "/" | "/library" | "/library/$workId" | "/personas" | "/work/$workId"; wheel?: boolean };
+  type Crumb = { key: string; label: string; to?: "/" | "/library" | "/library/$workId" | "/personas" | "/work/$workId"; wheel?: "chapter" | "part" };
   const crumbs: Crumb[] = [];
   if (path === "/library") crumbs.push({ key: "library", label: "Library" });
   else if (path.startsWith("/library/") && workId) {
     crumbs.push({ key: "library", label: "Library", to: "/library" });
     crumbs.push({ key: "volume", label: title });
   } else if (path.startsWith("/work/") && workId) {
-    crumbs.push({ key: "work", label: title, wheel: true });
-    crumbs.push({ key: "section", label: here || "Chapters", wheel: true });
+    crumbs.push({ key: "work", label: title });
+    crumbs.push({ key: "chapter", label: chapterLabel, wheel: "chapter" });
+    crumbs.push({ key: "part", label: partLabel, wheel: "part" });
   } else if (path === "/personas") crumbs.push({ key: "personas", label: "Personas" });
   else if (path.startsWith("/personas/") && slug) {
     crumbs.push({ key: "personas", label: "Personas", to: "/personas" });
@@ -426,7 +429,7 @@ function Crumbs({
   else if (path === "/read") crumbs.push({ key: "reader", label: "Reader" });
 
   function openChapter(sectionId: string) {
-    setWheel(false);
+    setWheel("");
     void router.navigate({
       to: "/work/$workId",
       params: { workId },
@@ -454,8 +457,8 @@ function Crumbs({
                   type="button"
                   className={className}
                   aria-haspopup="dialog"
-                  aria-expanded={wheel}
-                  onClick={() => chapters.length && setWheel(true)}
+                  aria-expanded={wheel === crumb.wheel}
+                  onClick={() => chapters.length && crumb.wheel && setWheel(crumb.wheel)}
                 >
                   {crumb.label}
                 </button>
@@ -505,8 +508,9 @@ function Crumbs({
       {wheel && chapters.length ? (
         <ChapterWheel
           chapters={chapters}
-          current={here}
-          onClose={() => setWheel(false)}
+          current={chapterLabel}
+          focus={wheel}
+          onClose={() => setWheel("")}
           onOpen={openChapter}
         />
       ) : null}
@@ -517,11 +521,13 @@ function Crumbs({
 function ChapterWheel({
   chapters,
   current,
+  focus,
   onClose,
   onOpen,
 }: {
   chapters: { id: string; heading: string; parts?: { id: string; heading: string }[] }[];
   current: string;
+  focus: "chapter" | "part";
   onClose: () => void;
   onOpen: (sectionId: string) => void;
 }) {
@@ -564,17 +570,15 @@ function ChapterWheel({
         className={cn("absolute inset-x-3 top-[4.25rem] mx-auto w-full rounded-md border border-line bg-bg p-3", parts.length ? "max-w-xl" : "max-w-sm")}
         onClick={(event) => event.stopPropagation()}
       >
-        <div className={cn("grid gap-3", parts.length && "sm:grid-cols-2")}>
+        <div className={cn("grid gap-3 sm:grid-cols-2", focus === "part" && "flex flex-col-reverse sm:grid")}>
           <div>
             <p className="px-1 text-xs tracking-wide text-muted uppercase">Chapter</p>
             <ChapterSnap chapters={chapters} current={current} onClose={onClose} onOpen={onOpen} onSelect={setPicked} embedded />
           </div>
-          {parts.length ? (
-            <div>
-              <p className="px-1 text-xs tracking-wide text-muted uppercase">Part</p>
-              <ChapterSnap chapters={parts} current="" onClose={onClose} onOpen={onOpen} embedded keys={false} />
-            </div>
-          ) : null}
+          <div>
+            <p className="px-1 text-xs tracking-wide text-muted uppercase">Part</p>
+            <ChapterSnap chapters={parts.length ? parts : chapters} current={focus === "part" ? current : ""} onClose={onClose} onOpen={onOpen} embedded keys={false} />
+          </div>
         </div>
       </div>
     </div>

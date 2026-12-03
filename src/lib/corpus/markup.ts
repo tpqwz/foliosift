@@ -212,7 +212,7 @@ export function pageSpans(
   return spans.length ? spans : [{ start: 0, end: text.length }];
 }
 
-type Draft = { heading: string; parts: string[]; length: number; pages: PageMark[] };
+type Draft = { heading: string; level: number; parts: string[]; length: number; pages: PageMark[] };
 
 function finish(draft: Draft): Section | null {
   const raw = draft.parts.join("");
@@ -223,7 +223,7 @@ function finish(draft: Draft): Section | null {
     .map((mark) => ({ label: mark.label, offset: mark.offset - lead }))
     .filter((mark) => mark.offset >= 0 && mark.offset <= text.length)
     .sort((a, b) => a.offset - b.offset);
-  return { id: "", heading: draft.heading, text, ...(pages.length ? { pages } : {}) };
+  return { id: "", heading: draft.heading, level: draft.level, text, ...(pages.length ? { pages } : {}) };
 }
 
 function pushPart(draft: Draft, chunk: string) {
@@ -247,20 +247,20 @@ function breakParagraph(draft: Draft) {
   pushPart(draft, "\n\n");
 }
 
-function parseBody(body: string): { heading: string; text: string; pages?: PageMark[] }[] {
+function parseBody(body: string): { heading: string; text: string; level?: number; pages?: PageMark[] }[] {
   const lines = body.replace(/\r\n/g, "\n").split("\n");
   let book = "";
-  let draft: Draft = { heading: "Text", parts: [], length: 0, pages: [] };
+  let draft: Draft = { heading: "Text", level: 1, parts: [], length: 0, pages: [] };
   let fence = false;
   const sections: Section[] = [];
   const commit = () => {
     const done = finish(draft);
     if (done) sections.push(done);
   };
-  const begin = (heading: string) => {
+  const begin = (heading: string, level = 1) => {
     const last = draft.pages[draft.pages.length - 1];
     commit();
-    draft = { heading, parts: [], length: 0, pages: last ? [{ label: last.label, offset: 0 }] : [] };
+    draft = { heading, level, parts: [], length: 0, pages: last ? [{ label: last.label, offset: 0 }] : [] };
   };
   for (const raw of lines) {
     const line = raw.replace(/\s+$/g, "");
@@ -278,7 +278,7 @@ function parseBody(body: string): { heading: string; text: string; pages?: PageM
       const title = heading[2].trim();
       if (level === 1) book = title;
       const named = level > 1 && book && !title.startsWith(book) ? `${book} · ${title}` : title;
-      begin(named || "Text");
+      begin(named || "Text", level);
       continue;
     }
     const page = PAGE.exec(line.trim());
@@ -444,6 +444,7 @@ export function parseImport(raw: string, fallbackTitle: string, min = 40): Work 
     sections: parsed.map((section, index) => ({
       id: `${id}-s${index + 1}`,
       heading: section.heading,
+      level: section.level,
       text: section.text,
       ...(section.pages?.length ? { pages: section.pages } : {}),
     })),

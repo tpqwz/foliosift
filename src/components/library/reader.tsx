@@ -164,7 +164,7 @@ export function Reader({
   }, [work.id]);
 
   useEffect(() => {
-    setChapterWheel(work.id, sections.map((section) => ({ id: section.id, heading: section.heading, text: section.text })));
+    setChapterWheel(work.id, sections.map((section) => ({ id: section.id, heading: section.heading, text: section.text, level: section.level })));
     return () => clearChapterWheel(work.id);
   }, [work.id, sections]);
 
